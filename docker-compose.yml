@@ -70,6 +70,11 @@ services:
     image: ghcr.io/ryvolodya/simple-netflow-backend:${APP_IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
+      BACKEND_DNS: "${BACKEND_DNS:-}"
+      BACKEND_DNS_IPV4_PRIMARY: "${BACKEND_DNS_IPV4_PRIMARY:-}"
+      BACKEND_DNS_IPV4_SECONDARY: "${BACKEND_DNS_IPV4_SECONDARY:-}"
+      BACKEND_DNS_IPV6_PRIMARY: "${BACKEND_DNS_IPV6_PRIMARY:-}"
+      BACKEND_DNS_IPV6_SECONDARY: "${BACKEND_DNS_IPV6_SECONDARY:-}"
       DATABASE_URL: postgresql://netflow:netflow@postgres:5432/netflow
       FLOW_FILE: /data/flows.jsonl
       SPOOL_ROTATE_BYTES: ${SPOOL_ROTATE_BYTES:-134217728}
@@ -82,7 +87,6 @@ services:
       RETENTION_DAYS: 30
       RAW_RETENTION_HOURS: 24
       STATS_RETENTION_HOURS: 720
-      APP_VERSION: 0.8.23
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-netflow}
       SESSION_HOURS: ${SESSION_HOURS:-24}
@@ -109,6 +113,7 @@ services:
 networks:
   simple-netflow:
     name: simple-netflow
+    enable_ipv6: ${DOCKER_IPV6_ENABLED:-false}
 
 volumes:
   postgres_data:

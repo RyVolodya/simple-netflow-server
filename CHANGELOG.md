@@ -1,11 +1,106 @@
-## v0.8.22
+## v0.8.42
+
+- Optional dual-stack Docker bridge and automatic IPv6 detection via deploy.sh; preserves named data volumes during network migration.
+
+## v0.8.41
+
+- Backend DNS: optional IPv4 and IPv6 primary/secondary upstreams, validation, legacy fallback, Docker service discovery and separate Informational fields.
+
+## v0.8.40
+
+- Analysis: extend the first measured traffic interval to the exact chart start for all modes, without changing API buckets or traffic totals. The start tooltip identifies the first interval.
+
+## v0.8.39
+
+- Analysis: Custom period supports independent optional From and To boundaries, all retained history before To, and a 24-hour default when both are empty.
+
+## v0.8.38
+
+- Analysis: exact preset ranges ending at the last completed five-minute boundary, adaptive chart buckets labeled by their end time, and ordered period presets with Custom period.
+
+## v0.8.37
+
+- Export and Print: format Traffic in human-readable units in Flows and Conversation.
+
+## v0.8.36
+
+- Added Excel export and table printing for Flows and Conversation using the last loaded filters.
+
+## v0.8.35
+
+- Analysis: compact time axis for periods up to 24 hours, retaining date at day transitions and full timestamps in tooltips.
+
+## v0.8.34
+
+- Analysis: rename Series filter to Select and enable checkbox multi-selection for devices. Total Traffic reflects selected devices.
+
+## v0.8.33
+
+- Analysis: add responsive chart and panel spacing, solid traffic lines, thick line legend markers, and consistent Clear / Apply filters actions.
+
+## v0.8.32
+
+- Analysis: use 10-minute minimum protocol chart buckets and responsive checkbox series picker.
+- Support explicit empty series selection.
+
+## v0.8.31
+
+- Added Analysis with device, protocol and interface traffic series, custom date ranges and per-series totals.
+- Reuses existing historical statistics without schema changes.
+
+## v0.8.30
+
+- Fix stable release tag parsing for `v.0.8.23`, `v0.8.23` and `0.8.23`; distinguish newer local versions and log GitHub check failures.
+
+- Add administrator-managed browser tab title (Application name), persisted in app_settings; product branding remains unchanged.
+- Check latest stable GitHub release with server-side caching; show status in Informational.
+
+- Removed the Theme row from the Informational table. Theme switching remains available.
+
+## v0.8.29
+
+- Configure backend upstream DNS in Compose (default 1.1.1.1), with BACKEND_DNS override.
+- Display configured DNS in Informational. No database changes.
+
+## v0.8.28
+
+- Consolidate all Informational metrics and system information into one Parameter / Value table.
+- Preserve Dashboard cards and automatic refresh. No database changes.
+
+## v0.8.27
+
+- Add Informational as the last sidebar item.
+- Move the Information panel from Settings and duplicate all eight Dashboard summary cards with shared data and automatic refresh.
+- No database schema or retention changes.
+
+## v0.8.26
+
+- Limit Total Traffic periods to configured detailed retention in frontend and API.
+- Select the largest allowed period initially and clamp invalid selections after retention changes.
+- Preserve 10-minute zero-filled timeline and existing storage.
+
+## v0.8.25
+
+- Fill missing Dashboard Total Traffic intervals with zero using a complete 10-minute timeline.
+- Preserve rolling-window traffic totals and existing storage/retention settings.
+- Use straight line segments to display zero intervals accurately.
+
+## v0.8.24
+
+- Single-column Settings and consolidated Information panel.
+- Configurable historical resolution (5/10/20/30/60 minutes), new records only.
+- Preserve existing history with per-row resolution and unchanged detailed/Dashboard aggregation.
+- Historical queries include entire overlapping buckets.
+- Backend version follows image rather than Compose environment.
+
+## v0.8.23
 - Align Source/Destination ports with the top DNS/custom-name line; when no name exists, align the port with the IP address.
 - Render IP addresses at the same font size as ports and primary endpoint text.
 - Render IP addresses using the primary text color in both Light and Dark themes.
 
-# v0.8.22
+# v0.8.23
 
-- Fixed backend/frontend version synchronization: Docker Compose now passes APP_VERSION 0.8.22.
+- Fixed backend/frontend version synchronization: Docker Compose now passes APP_VERSION 0.8.23.
 - Enforced `Name (IP)` spacing at render time for existing and new PTR, local, and manually named IP data.
 - Added build verification for Compose/backend/frontend version consistency.
 

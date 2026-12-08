@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import signal
 import time
 import socket
 import threading
+import urllib.request
 import math
 from collections import defaultdict
 from contextlib import asynccontextmanager
@@ -17,6 +19,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Optional
 
 import psycopg
+from app.dns_config import configuration as dns_configuration
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -32,7 +35,7 @@ COLLECTOR_PID = int(os.getenv("COLLECTOR_PID", "1"))
 DEFAULT_RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", "30"))
 DEFAULT_RAW_RETENTION_HOURS = int(os.getenv("RAW_RETENTION_HOURS", "24"))
 DEFAULT_STATS_RETENTION_DAYS = int(os.getenv("STATS_RETENTION_DAYS", "30"))
-VERSION = os.getenv("APP_VERSION", "0.8.23")
+VERSION = "0.8.42"
 DEFAULT_ADMIN_USER = os.getenv("ADMIN_USERNAME", "admin")
 DEFAULT_ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "netflow")
 SESSION_HOURS = int(os.getenv("SESSION_HOURS", "24"))
@@ -228,6 +231,7 @@ CREATE INDEX IF NOT EXISTS idx_conv5m_service_bucket ON flow_conversations_5m(pr
 
 CREATE TABLE IF NOT EXISTS flow_stats_conversations_5m (
   bucket_start TIMESTAMPTZ NOT NULL,
+  resolution_minutes INTEGER NOT NULL DEFAULT 5 CHECK (resolution_minutes IN (5,10,20,30,60)),
   exporter INET NOT NULL,
   src_addr INET NOT NULL,
   dst_addr INET NOT NULL,
@@ -239,7 +243,7 @@ CREATE TABLE IF NOT EXISTS flow_stats_conversations_5m (
   bytes BIGINT NOT NULL DEFAULT 0,
   packets BIGINT NOT NULL DEFAULT 0,
   flows BIGINT NOT NULL DEFAULT 0,
-  PRIMARY KEY(bucket_start, exporter, src_addr, dst_addr, proto, service_port, service_side, in_if, out_if)
+  PRIMARY KEY(bucket_start, resolution_minutes, exporter, src_addr, dst_addr, proto, service_port, service_side, in_if, out_if)
 );
 CREATE INDEX IF NOT EXISTS idx_stats_conv5m_src_bucket ON flow_stats_conversations_5m(src_addr,bucket_start DESC);
 CREATE INDEX IF NOT EXISTS idx_stats_conv5m_dst_bucket ON flow_stats_conversations_5m(dst_addr,bucket_start DESC);
@@ -648,6 +652,7 @@ def insert_flow_batch(rows, offset_key=None, end_offset=None):
     historical_conversations=defaultdict(lambda:[0,0,0])
     exporters_seen=set()
 
+    resolution = int(get_setting("stats_resolution_minutes", 5))
     for r in rows:
         b1=_bucket_minute(r['received_at']); vals=(r['bytes'],r['packets'],1)
         a=total[b1]; a[0]+=vals[0]; a[1]+=vals[1]; a[2]+=1
@@ -667,7 +672,8 @@ def insert_flow_batch(rows, offset_key=None, end_offset=None):
 
         b5=_bucket_5m(r['received_at']); conv_key, service_port, service_side = _conversation_key(r); key=(b5,conv_key)
         if r.get('exporter') and r.get('src_addr') and r.get('dst_addr') and r.get('proto') is not None:
-            hk=(b5,r['exporter'],r['src_addr'],r['dst_addr'],int(r['proto']),int(service_port or 0),service_side or '',int(r.get('in_if') or 0),int(r.get('out_if') or 0))
+            hb=r['received_at'].replace(minute=(r['received_at'].minute//resolution)*resolution,second=0,microsecond=0)
+            hk=(hb,resolution,r['exporter'],r['src_addr'],r['dst_addr'],int(r['proto']),int(service_port or 0),service_side or '',int(r.get('in_if') or 0),int(r.get('out_if') or 0))
             hv=historical_conversations[hk]; hv[0]+=r['bytes']; hv[1]+=r['packets']; hv[2]+=1
         c=conversations.get(key)
         if c is None:
@@ -709,9 +715,9 @@ def insert_flow_batch(rows, offset_key=None, end_offset=None):
               flow_type=COALESCE(excluded.flow_type,flow_conversations_5m.flow_type)""", vals)
         if historical_conversations:
             hvals=[(*k,*v) for k,v in historical_conversations.items()]
-            cur.executemany("""INSERT INTO flow_stats_conversations_5m(bucket_start,exporter,src_addr,dst_addr,proto,service_port,service_side,in_if,out_if,bytes,packets,flows)
-              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-              ON CONFLICT(bucket_start,exporter,src_addr,dst_addr,proto,service_port,service_side,in_if,out_if) DO UPDATE SET
+            cur.executemany("""INSERT INTO flow_stats_conversations_5m(bucket_start,resolution_minutes,exporter,src_addr,dst_addr,proto,service_port,service_side,in_if,out_if,bytes,packets,flows)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+              ON CONFLICT(bucket_start,resolution_minutes,exporter,src_addr,dst_addr,proto,service_port,service_side,in_if,out_if) DO UPDATE SET
               bytes=flow_stats_conversations_5m.bytes+excluded.bytes,packets=flow_stats_conversations_5m.packets+excluded.packets,flows=flow_stats_conversations_5m.flows+excluded.flows""",hvals)
         if exporters_seen:
             cur.executemany("""INSERT INTO exporters(ip,first_seen,last_seen) VALUES(%s::inet,now(),now())
@@ -1069,7 +1075,7 @@ async def retention_worker():
                     except Exception as e: print(f'[v0.8.2] legacy raw cleanup warning: {e}',flush=True)
                 for table in ['flow_agg_total_1m','flow_agg_src_1m','flow_agg_dst_1m','flow_agg_exporter_1m','flow_agg_app_1m','flow_agg_interface_1m']:
                     cur.execute(f"DELETE FROM {table} WHERE bucket < now() - (%s || ' days')::interval",(stats_days,))
-                cur.execute("DELETE FROM flow_stats_conversations_5m WHERE bucket_start < now() - (%s || ' days')::interval",(stats_days,))
+                cur.execute("DELETE FROM flow_stats_conversations_5m WHERE bucket_start + resolution_minutes * interval '1 minute' < now() - (%s || ' days')::interval",(stats_days,))
                 cur.execute('DELETE FROM sessions WHERE expires_at < now()')
                 SUMMARY_CACHE['data']=None
         except Exception as e:
@@ -1166,6 +1172,12 @@ def bootstrap_metadata():
         old_stats=cur.fetchone()
         migrated_stats_days=max(1,math.ceil(int(old_stats['value'])/24)) if old_stats else DEFAULT_STATS_RETENTION_DAYS
         cur.execute("INSERT INTO app_settings(key,value) VALUES('stats_retention_days',%s) ON CONFLICT(key) DO NOTHING",(str(migrated_stats_days),))
+        cur.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='flow_stats_conversations_5m' AND column_name='resolution_minutes'")
+        if not cur.fetchone():
+            with c.transaction():
+                cur.execute("ALTER TABLE flow_stats_conversations_5m ADD COLUMN resolution_minutes INTEGER NOT NULL DEFAULT 5 CHECK (resolution_minutes IN (5,10,20,30,60))")
+                cur.execute("ALTER TABLE flow_stats_conversations_5m DROP CONSTRAINT flow_stats_conversations_5m_pkey, ADD PRIMARY KEY(bucket_start,resolution_minutes,exporter,src_addr,dst_addr,proto,service_port,service_side,in_if,out_if)")
+        cur.execute("INSERT INTO app_settings(key,value) VALUES('stats_resolution_minutes','5') ON CONFLICT(key) DO NOTHING")
         cur.execute("SELECT 1 FROM flow_stats_conversations_5m LIMIT 1")
         if not cur.fetchone():
             cur.execute("""INSERT INTO flow_stats_conversations_5m(bucket_start,exporter,src_addr,dst_addr,proto,service_port,service_side,in_if,out_if,bytes,packets,flows)
@@ -1208,7 +1220,9 @@ app = FastAPI(title="Simple NetFlow Server", version=VERSION, lifespan=lifespan)
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
     path=request.url.path
-    if path.startswith('/api/') and path not in ('/api/health','/api/system-status','/api/auth/login'):
+    if path == '/api/application-name' and request.method != 'GET':
+        return JSONResponse({'detail':'Method not allowed'}, status_code=405)
+    if path.startswith('/api/') and path not in ('/api/health','/api/system-status','/api/auth/login','/api/application-name'):
         user=authenticate_session(request.cookies.get('snf_session'))
         if not user:
             return JSONResponse({"detail":"Authentication required"}, status_code=401)
@@ -1548,6 +1562,68 @@ def top_interfaces(hours: int = 1, limit: int = 10):
         return cur.fetchall()
 
 
+@app.get("/api/analysis")
+def analysis(mode: str = "devices", exporter: Optional[str] = None,
+             start: Optional[datetime] = None, end: Optional[datetime] = None,
+             beginning: bool = False, selected: str = "", hours: Optional[int] = None):
+    if mode not in ("devices", "protocols", "interfaces"):
+        raise HTTPException(400, "Invalid analysis mode")
+    if exporter:
+        try: exporter = str(ipaddress.ip_address(exporter))
+        except ValueError: raise HTTPException(400, "Invalid exporter")
+    now = datetime.now(timezone.utc)
+    def aware(d):
+        return d.replace(tzinfo=timezone.utc) if d.tzinfo is None else d.astimezone(timezone.utc)
+    end = min(aware(end), now) if end else now
+    if hours is not None or (start is None and not beginning):
+        hours = 24 if hours is None else hours
+        if hours not in (1, 6, 12, 24, 168, 720):
+            raise HTTPException(400, "Invalid analysis period")
+        end = end.replace(minute=end.minute // 5 * 5, second=0, microsecond=0)
+        start = end - timedelta(hours=hours)
+    # Protocol history preserves exporter and protocol, unlike the global application aggregate.
+    table, stamp = ("flow_stats_conversations_5m", "bucket_start") if mode == "protocols" else (("flow_agg_interface_1m", "bucket") if mode == "interfaces" else ("flow_agg_exporter_1m", "bucket"))
+    key = {"devices":"host(exporter)", "protocols":"proto::text", "interfaces":"host(exporter)||'/'||if_index::text"}[mode]
+    with conn() as c, c.cursor() as cur:
+        cur.execute(f"SELECT min({stamp}) AS oldest FROM {table}" + (" WHERE exporter=%s::inet" if exporter else ""), [exporter] if exporter else [])
+        oldest = cur.fetchone()['oldest']
+        start = (oldest or end-timedelta(hours=24)) if beginning else (aware(start) if start else end-timedelta(hours=24))
+        if beginning and oldest and oldest >= end: start = end-timedelta(hours=24)
+        if start >= end: raise HTTPException(400, "From must be earlier than To")
+        # Bound chart size while preserving volume; no interpolation of stored buckets.
+        minutes = max(5, math.ceil((end-start).total_seconds()/60/720))
+        step = next((n for n in (5, 10, 20, 30, 60, 120, 360, 720, 1440, 10080) if n >= minutes), minutes)
+        interval = f"{step} minutes"
+        where = f"{stamp} >= %s AND {stamp} < %s"
+        params = [start,end]
+        if exporter:
+            where += " AND exporter=%s::inet"; params.append(exporter)
+        cur.execute(f"SELECT DISTINCT {key} AS key FROM {table} WHERE {where} ORDER BY 1", params)
+        available = [r['key'] for r in cur.fetchall()]
+        if mode == 'devices':
+            cur.execute("SELECT host(ip) AS key,coalesce(nullif(custom_name,''),nullif(hostname,''),host(ip)) AS label FROM exporters")
+        elif mode == 'interfaces':
+            cur.execute("SELECT host(i.exporter)||'/'||i.if_index::text AS key,coalesce(nullif(e.custom_name,''),nullif(e.hostname,''),host(i.exporter))||' · '||coalesce(nullif(i.custom_name,''),nullif(i.if_name,''),nullif(i.if_descr,''),'ifIndex '||i.if_index::text) AS label FROM interfaces i LEFT JOIN exporters e ON e.ip=i.exporter")
+        else:
+            cur.execute("SELECT NULL::text AS key,NULL::text AS label WHERE false")
+        labels = {r['key']:r['label'] for r in cur.fetchall()}
+        if mode == 'devices':
+            available = sorted(set(available) | {k for k in labels if not exporter or k == exporter})
+        selected_keys = set(selected.split(',')) if selected else None
+        keys = [k for k in available if selected_keys is None or k in selected_keys]
+        if len(keys) > 500: raise HTTPException(400, "Select fewer series (maximum 500)")
+        cur.execute(f"SELECT date_bin(%s::interval,{stamp},%s::timestamptz) AS bucket,{key} AS key,sum(bytes)::bigint AS bytes FROM {table} WHERE {where} AND ({key})=ANY(%s::text[]) GROUP BY 1,2 ORDER BY 1,2", [interval,start,*params,keys])
+        rows = cur.fetchall()
+        buckets = [start + timedelta(minutes=step*i) for i in range(math.ceil((end-start).total_seconds()/(step*60)))]
+    values = {(r['bucket'],r['key']):r['bytes'] for r in rows}
+    def label(k):
+        return protocol_name(int(k)) if mode == 'protocols' else labels.get(k,k) + (f" ({k})" if k in labels and labels[k]!=k else "")
+    series = [{"key":k,"label":label(k),"data":[None]+[values.get((b,k),0) for b in buckets]} for k in keys]
+    if mode == 'devices' and not exporter and series:
+        series.insert(0,{"key":"total","label":"Total Traffic","data":[None]+[sum(x['data'][i] for x in series) for i in range(1,len(buckets)+1)]})
+    return {"buckets":[start]+[min(b+timedelta(minutes=step),end) for b in buckets],"series":series,"available":[{"key":k,"label":label(k)} for k in available],"step_minutes":step,"oldest":oldest,"start":start,"end":end}
+
+
 @app.get("/api/device-timeseries")
 def device_timeseries(hours: int = 24, limit: int = 10):
     limit = min(max(limit, 1), 10)
@@ -1567,13 +1643,46 @@ def device_timeseries(hours: int = 24, limit: int = 10):
         return cur.fetchall()
 
 
+def detailed_retention_hours():
+    raw = int(get_setting('raw_retention_hours', DEFAULT_RAW_RETENTION_HOURS))
+    return min((1, 3, 6, 12, 24), key=lambda x: abs(x - raw))
+
+
+@app.get("/api/traffic-periods")
+def traffic_periods():
+    return {"raw_retention_total_hours": detailed_retention_hours()}
+
+
 @app.get("/api/traffic-timeseries")
 def traffic_timeseries(hours: int = 24):
-    h=min(max(hours,1),24*30)
+    h=min(max(hours,1),detailed_retention_hours())
     with conn() as c,c.cursor() as cur:
-        cur.execute("""SELECT date_trunc('hour',bucket)+floor(date_part('minute',bucket)/10)*interval '10 minutes' bucket,
-                              sum(bytes)::bigint bytes,sum(packets)::bigint packets,sum(flows)::bigint flows
-                       FROM flow_agg_total_1m WHERE bucket>=now()-(%s || ' hours')::interval GROUP BY 1 ORDER BY 1""",(h,))
+        # Keep the rolling time filter, including partial edge buckets.
+        # Generate missing buckets at query time; never insert synthetic flows.
+        cur.execute("""WITH bounds AS (
+                           SELECT now() - (%s * interval '1 hour') AS start_at,
+                                  now() AS end_at
+                       ), totals AS (
+                           SELECT date_bin(interval '10 minutes', f.bucket,
+                                           timestamptz '2000-01-01 00:00:00+00') AS bucket,
+                                  sum(f.bytes)::bigint AS bytes,
+                                  sum(f.packets)::bigint AS packets,
+                                  sum(f.flows)::bigint AS flows
+                           FROM flow_agg_total_1m f CROSS JOIN bounds b
+                           WHERE f.bucket >= b.start_at AND f.bucket <= b.end_at
+                           GROUP BY 1
+                       ), timeline AS (
+                           SELECT generate_series(
+                               date_bin(interval '10 minutes', start_at, timestamptz '2000-01-01 00:00:00+00'),
+                               date_bin(interval '10 minutes', end_at, timestamptz '2000-01-01 00:00:00+00'),
+                               interval '10 minutes') AS bucket
+                           FROM bounds
+                       )
+                       SELECT t.bucket, coalesce(a.bytes, 0)::bigint AS bytes,
+                              coalesce(a.packets, 0)::bigint AS packets,
+                              coalesce(a.flows, 0)::bigint AS flows
+                       FROM timeline t LEFT JOIN totals a ON a.bucket = t.bucket
+                       ORDER BY t.bucket""", (h,))
         return cur.fetchall()
 
 
@@ -1981,8 +2090,8 @@ def conversations_count(
 
 def build_stats_filter(date_from=None,date_to=None,exporter=None,q=None,src=None,dst=None,src_port=None,dst_port=None,port=None,proto=None,interface_exporter=None,interface_index=None,in_if=None,out_if=None):
     clauses=[]; params=[]
-    if date_from: clauses.append('f.bucket_start >= %s'); params.append(date_from)
-    if date_to: clauses.append("f.bucket_start < %s + interval '5 minutes'"); params.append(date_to)
+    if date_from: clauses.append("f.bucket_start > %s::timestamptz - interval '60 minutes' AND f.bucket_start + f.resolution_minutes * interval '1 minute' > %s::timestamptz"); params.extend([date_from,date_from])
+    if date_to: clauses.append("f.bucket_start <= %s"); params.append(date_to)
     if q:
         v=f"%{q}%"; clauses.append('(host(f.src_addr) ILIKE %s OR host(f.dst_addr) ILIKE %s OR host(f.exporter) ILIKE %s OR f.service_port::text ILIKE %s)'); params += [v,v,v,v]
     if exporter: clauses.append('f.exporter=%s::inet'); params.append(normalize_host(exporter))
@@ -2010,7 +2119,7 @@ def statistics_flows(limit:int=10,offset:int=0,q:Optional[str]=None,date_from:Op
     sort_col=sort_map.get(sort or 'received_at','f.bucket_start'); sort_dir='ASC' if str(order).lower()=='asc' else 'DESC'
     params += [min(max(limit,1),100),max(offset,0)]
     with conn() as c,c.cursor() as cur:
-        cur.execute(f"""SELECT NULL::bigint id,f.bucket_start received_at,f.bucket_start first_seen,f.bucket_start+interval '5 minutes' last_seen,f.flows flow_count,host(f.exporter) exporter,coalesce(nullif(e.custom_name,''),nullif(e.hostname,'')) exporter_hostname,'statistics' flow_type,host(f.src_addr) src_addr,host(f.dst_addr) dst_addr,NULL::integer src_port,NULL::integer dst_port,f.proto,f.bytes,f.packets,NULLIF(f.in_if,0) in_if,NULLIF(f.out_if,0) out_if,NULLIF(f.service_port,0) service_port,NULLIF(f.service_side,'') service_side,CASE WHEN nullif(ii.if_alias,'') IS NOT NULL THEN coalesce(nullif(ii.custom_name,''),nullif(ii.if_name,''),nullif(ii.if_descr,''),'ifIndex '||NULLIF(f.in_if,0)::text)||' ('||ii.if_alias||')' ELSE COALESCE(NULLIF(ii.custom_name,''),NULLIF(ii.if_name,''),NULLIF(ii.if_descr,'')) END in_if_name,CASE WHEN nullif(oi.if_alias,'') IS NOT NULL THEN coalesce(nullif(oi.custom_name,''),nullif(oi.if_name,''),nullif(oi.if_descr,''),'ifIndex '||NULLIF(f.out_if,0)::text)||' ('||oi.if_alias||')' ELSE COALESCE(NULLIF(oi.custom_name,''),NULLIF(oi.if_name,''),NULLIF(oi.if_descr,'')) END out_if_name FROM flow_stats_conversations_5m f LEFT JOIN exporters e ON e.ip=f.exporter LEFT JOIN interfaces ii ON ii.exporter=f.exporter AND ii.if_index=NULLIF(f.in_if,0) LEFT JOIN interfaces oi ON oi.exporter=f.exporter AND oi.if_index=NULLIF(f.out_if,0) WHERE {where} ORDER BY {sort_col} {sort_dir},f.bytes DESC LIMIT %s OFFSET %s""",params)
+        cur.execute(f"""SELECT NULL::bigint id,f.bucket_start received_at,f.bucket_start first_seen,f.bucket_start+f.resolution_minutes*interval '1 minute' last_seen,f.flows flow_count,host(f.exporter) exporter,coalesce(nullif(e.custom_name,''),nullif(e.hostname,'')) exporter_hostname,'statistics' flow_type,host(f.src_addr) src_addr,host(f.dst_addr) dst_addr,NULL::integer src_port,NULL::integer dst_port,f.proto,f.bytes,f.packets,NULLIF(f.in_if,0) in_if,NULLIF(f.out_if,0) out_if,NULLIF(f.service_port,0) service_port,NULLIF(f.service_side,'') service_side,CASE WHEN nullif(ii.if_alias,'') IS NOT NULL THEN coalesce(nullif(ii.custom_name,''),nullif(ii.if_name,''),nullif(ii.if_descr,''),'ifIndex '||NULLIF(f.in_if,0)::text)||' ('||ii.if_alias||')' ELSE COALESCE(NULLIF(ii.custom_name,''),NULLIF(ii.if_name,''),NULLIF(ii.if_descr,'')) END in_if_name,CASE WHEN nullif(oi.if_alias,'') IS NOT NULL THEN coalesce(nullif(oi.custom_name,''),nullif(oi.if_name,''),nullif(oi.if_descr,''),'ifIndex '||NULLIF(f.out_if,0)::text)||' ('||oi.if_alias||')' ELSE COALESCE(NULLIF(oi.custom_name,''),NULLIF(oi.if_name,''),NULLIF(oi.if_descr,'')) END out_if_name FROM flow_stats_conversations_5m f LEFT JOIN exporters e ON e.ip=f.exporter LEFT JOIN interfaces ii ON ii.exporter=f.exporter AND ii.if_index=NULLIF(f.in_if,0) LEFT JOIN interfaces oi ON oi.exporter=f.exporter AND oi.if_index=NULLIF(f.out_if,0) WHERE {where} ORDER BY {sort_col} {sort_dir},f.bytes DESC LIMIT %s OFFSET %s""",params)
         return cur.fetchall()
 
 @app.get('/api/statistics/flows/count')
@@ -2028,7 +2137,7 @@ def statistics_flows_summary(limit:int=10,offset:int=0,q:Optional[str]=None,date
     sort_map={'src':'src_addr','dst':'dst_addr','peer':'peer_addr','proto':'proto','port':'port','bytes':'bytes','packets':'packets','flows':'flows'}; sort_col=sort_map.get(sort or 'bytes','bytes'); sort_dir='ASC' if str(order).lower()=='asc' else 'DESC'
     params += [min(max(limit,1),100),max(offset,0)]
     with conn() as c,c.cursor() as cur:
-        cur.execute(f"SELECT {select},sum(f.bytes)::bigint bytes,sum(f.packets)::bigint packets,sum(f.flows)::bigint flows,max(f.bucket_start+interval '5 minutes') last_seen FROM flow_stats_conversations_5m f WHERE {where} GROUP BY {group} ORDER BY {sort_col} {sort_dir} NULLS LAST LIMIT %s OFFSET %s",params); return {'mode':mode,'rows':cur.fetchall()}
+        cur.execute(f"SELECT {select},sum(f.bytes)::bigint bytes,sum(f.packets)::bigint packets,sum(f.flows)::bigint flows,max(f.bucket_start+f.resolution_minutes*interval '1 minute') last_seen FROM flow_stats_conversations_5m f WHERE {where} GROUP BY {group} ORDER BY {sort_col} {sort_dir} NULLS LAST LIMIT %s OFFSET %s",params); return {'mode':mode,'rows':cur.fetchall()}
 
 @app.get('/api/statistics/flows/summary/count')
 def statistics_flows_summary_count(q:Optional[str]=None,date_from:Optional[datetime]=None,date_to:Optional[datetime]=None,exporter:Optional[str]=None,src:Optional[str]=None,dst:Optional[str]=None,src_port:Optional[int]=None,dst_port:Optional[int]=None,port:Optional[int]=None,proto:Optional[int]=None,interface_exporter:Optional[str]=None,interface_index:Optional[int]=None):
@@ -2044,8 +2153,8 @@ def statistics_conversations(limit:int=10,offset:int=0,q:Optional[str]=None,date
     where,params=build_stats_filter(date_from,date_to,exporter,q,src,dst,src_port,dst_port,port,proto,in_if=in_if,out_if=out_if); params += [min(max(limit,1),100),max(offset,0)]
     with conn() as c,c.cursor() as cur:
         if group_by=='interface':
-            cur.execute(f"""SELECT host(f.exporter) exporter,NULLIF(f.in_if,0) in_if,NULLIF(f.out_if,0) out_if,CASE WHEN nullif(ii.if_alias,'') IS NOT NULL THEN coalesce(nullif(ii.custom_name,''),nullif(ii.if_name,''),nullif(ii.if_descr,''),'ifIndex '||NULLIF(f.in_if,0)::text)||' ('||ii.if_alias||')' ELSE coalesce(nullif(ii.custom_name,''),nullif(ii.if_name,''),nullif(ii.if_descr,''),'ifIndex '||NULLIF(f.in_if,0)::text) END in_if_name,CASE WHEN nullif(oi.if_alias,'') IS NOT NULL THEN coalesce(nullif(oi.custom_name,''),nullif(oi.if_name,''),nullif(oi.if_descr,''),'ifIndex '||NULLIF(f.out_if,0)::text)||' ('||oi.if_alias||')' ELSE coalesce(nullif(oi.custom_name,''),nullif(oi.if_name,''),nullif(oi.if_descr,''),'ifIndex '||NULLIF(f.out_if,0)::text) END out_if_name,coalesce(nullif(e.custom_name,''),nullif(e.hostname,''),host(f.exporter)) device_name,sum(f.bytes)::bigint bytes,sum(f.packets)::bigint packets,sum(f.flows)::bigint flows,max(f.bucket_start+interval '5 minutes') last_seen FROM flow_stats_conversations_5m f LEFT JOIN exporters e ON e.ip=f.exporter LEFT JOIN interfaces ii ON ii.exporter=f.exporter AND ii.if_index=NULLIF(f.in_if,0) LEFT JOIN interfaces oi ON oi.exporter=f.exporter AND oi.if_index=NULLIF(f.out_if,0) WHERE {where} GROUP BY f.exporter,f.in_if,f.out_if,ii.custom_name,ii.if_name,ii.if_descr,ii.if_alias,oi.custom_name,oi.if_name,oi.if_descr,oi.if_alias,e.custom_name,e.hostname ORDER BY bytes DESC LIMIT %s OFFSET %s""",params); return cur.fetchall()
-        cur.execute(f"SELECT host(f.src_addr) src_addr,host(f.dst_addr) dst_addr,sum(f.bytes)::bigint bytes,sum(f.packets)::bigint packets,sum(f.flows)::bigint flows,min(f.bucket_start) first_seen,max(f.bucket_start+interval '5 minutes') last_seen FROM flow_stats_conversations_5m f WHERE {where} GROUP BY f.src_addr,f.dst_addr ORDER BY bytes DESC,f.src_addr,f.dst_addr LIMIT %s OFFSET %s",params); return cur.fetchall()
+            cur.execute(f"""SELECT host(f.exporter) exporter,NULLIF(f.in_if,0) in_if,NULLIF(f.out_if,0) out_if,CASE WHEN nullif(ii.if_alias,'') IS NOT NULL THEN coalesce(nullif(ii.custom_name,''),nullif(ii.if_name,''),nullif(ii.if_descr,''),'ifIndex '||NULLIF(f.in_if,0)::text)||' ('||ii.if_alias||')' ELSE coalesce(nullif(ii.custom_name,''),nullif(ii.if_name,''),nullif(ii.if_descr,''),'ifIndex '||NULLIF(f.in_if,0)::text) END in_if_name,CASE WHEN nullif(oi.if_alias,'') IS NOT NULL THEN coalesce(nullif(oi.custom_name,''),nullif(oi.if_name,''),nullif(oi.if_descr,''),'ifIndex '||NULLIF(f.out_if,0)::text)||' ('||oi.if_alias||')' ELSE coalesce(nullif(oi.custom_name,''),nullif(oi.if_name,''),nullif(oi.if_descr,''),'ifIndex '||NULLIF(f.out_if,0)::text) END out_if_name,coalesce(nullif(e.custom_name,''),nullif(e.hostname,''),host(f.exporter)) device_name,sum(f.bytes)::bigint bytes,sum(f.packets)::bigint packets,sum(f.flows)::bigint flows,max(f.bucket_start+f.resolution_minutes*interval '1 minute') last_seen FROM flow_stats_conversations_5m f LEFT JOIN exporters e ON e.ip=f.exporter LEFT JOIN interfaces ii ON ii.exporter=f.exporter AND ii.if_index=NULLIF(f.in_if,0) LEFT JOIN interfaces oi ON oi.exporter=f.exporter AND oi.if_index=NULLIF(f.out_if,0) WHERE {where} GROUP BY f.exporter,f.in_if,f.out_if,ii.custom_name,ii.if_name,ii.if_descr,ii.if_alias,oi.custom_name,oi.if_name,oi.if_descr,oi.if_alias,e.custom_name,e.hostname ORDER BY bytes DESC LIMIT %s OFFSET %s""",params); return cur.fetchall()
+        cur.execute(f"SELECT host(f.src_addr) src_addr,host(f.dst_addr) dst_addr,sum(f.bytes)::bigint bytes,sum(f.packets)::bigint packets,sum(f.flows)::bigint flows,min(f.bucket_start) first_seen,max(f.bucket_start+f.resolution_minutes*interval '1 minute') last_seen FROM flow_stats_conversations_5m f WHERE {where} GROUP BY f.src_addr,f.dst_addr ORDER BY bytes DESC,f.src_addr,f.dst_addr LIMIT %s OFFSET %s",params); return cur.fetchall()
 
 @app.get('/api/statistics/conversations/count')
 def statistics_conversations_count(q:Optional[str]=None,date_from:Optional[datetime]=None,date_to:Optional[datetime]=None,exporter:Optional[str]=None,src:Optional[str]=None,dst:Optional[str]=None,src_port:Optional[int]=None,dst_port:Optional[int]=None,port:Optional[int]=None,proto:Optional[int]=None,group_by:str=Query('ip',pattern='^(ip|interface)$'),in_if:Optional[int]=None,out_if:Optional[int]=None):
@@ -2311,12 +2420,53 @@ def delete_port_description(item_id: int):
     return {'status':'ok'}
 
 
+@app.get("/api/application-name")
+def application_name():
+    return {"name": get_setting("application_name", "Simple NetFlow Server")}
+
+class ApplicationNameUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+@app.put("/api/settings/application-name")
+def update_application_name(payload: ApplicationNameUpdate):
+    name = payload.name.strip()
+    if not name or any(ord(ch) < 32 for ch in name):
+        raise HTTPException(422, "Invalid application name")
+    set_setting("application_name", name)
+    return {"name": name}
+
+_release_cache = {}
+_release_lock = threading.Lock()
+
+@app.get("/api/version-check")
+def version_check():
+    with _release_lock:
+        if _release_cache and time.monotonic() < _release_cache['expires']:
+            return _release_cache['result']
+        result = {'current': VERSION, 'latest': None, 'status': 'unavailable'}
+        try:
+            req = urllib.request.Request('https://api.github.com/repos/RyVolodya/simple-netflow-server/releases/latest', headers={'Accept':'application/vnd.github+json','User-Agent':'Simple-NetFlow-Server'})
+            with urllib.request.urlopen(req, timeout=5) as response:
+                release = json.load(response)
+            tag = release.get('tag_name', '')
+            match = re.fullmatch(r'(?:v\.?)?(\d+\.\d+\.\d+)', tag)
+            if not match or release.get('prerelease') or release.get('draft'):
+                raise ValueError(f'Invalid stable release tag: {tag!r}')
+            latest = match.group(1)
+            remote = tuple(map(int, latest.split('.')))
+            current = tuple(map(int, VERSION.split('.')))
+            status = 'update_available' if remote > current else 'ahead_of_stable_release' if remote < current else 'up_to_date'
+            result.update(latest=latest, status=status)
+        except Exception as exc:
+            logging.getLogger('uvicorn.error').warning('GitHub version check failed: %s', exc)
+        _release_cache.update(result=result, expires=time.monotonic() + (3600 if result['latest'] else 300))
+        return result
+
 @app.get("/api/settings")
 def settings():
-    raw=int(get_setting('raw_retention_hours',DEFAULT_RAW_RETENTION_HOURS))
-    if raw not in (1,3,6,12,24): raw=min((1,3,6,12,24),key=lambda x:abs(x-raw))
+    raw=detailed_retention_hours()
     stats_days=max(1,int(get_setting('stats_retention_days',DEFAULT_STATS_RETENTION_DAYS)))
-    return {"raw_retention_total_hours":raw,"stats_retention_days":stats_days,"dns_resolution_enabled":get_setting('dns_resolution_enabled','false').lower()=='true',**storage_breakdown()}
+    return {"raw_retention_total_hours":raw,"stats_retention_days":stats_days,"stats_resolution_minutes":int(get_setting("stats_resolution_minutes",5)),"dns_servers":[v for v in dns_configuration().values() if v],"dns_configuration":dns_configuration(),"dns_resolution_enabled":get_setting('dns_resolution_enabled','false').lower()=='true',**storage_breakdown()}
 
 @app.put("/api/settings/retention")
 async def update_retention(request: Request):
@@ -2326,8 +2476,12 @@ async def update_retention(request: Request):
     except Exception: raise HTTPException(422,"Invalid retention values")
     if raw not in (1,3,6,12,24): raise HTTPException(422,"Detailed conversations retention must be 1, 3, 6, 12 or 24 hours")
     if not 1 <= stats_days <= 3650: raise HTTPException(422,"Statistics retention must be between 1 and 3650 days")
-    set_setting('raw_retention_hours',raw); set_setting('stats_retention_days',stats_days)
-    return {"status":"ok","raw_retention_total_hours":raw,"stats_retention_days":stats_days}
+    resolution=payload.get('stats_resolution_minutes',int(get_setting('stats_resolution_minutes',5)))
+    if type(resolution) is not int or resolution not in (5,10,20,30,60): raise HTTPException(422,"Invalid statistics resolution")
+    with conn() as c, c.transaction(), c.cursor() as cur:
+        for key,value in [('raw_retention_hours',raw),('stats_retention_days',stats_days),('stats_resolution_minutes',resolution)]:
+            cur.execute("INSERT INTO app_settings(key,value) VALUES(%s,%s) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=now()",(key,str(value)))
+    return {"status":"ok","raw_retention_total_hours":raw,"stats_retention_days":stats_days,"stats_resolution_minutes":resolution}
 
 
 @app.get("/api/exporters/{exporter}")
