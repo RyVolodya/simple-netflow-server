@@ -5,213 +5,118 @@
 <h1 align="center">Simple NetFlow Server</h1>
 
 <p align="center">
-  <strong>A lightweight NetFlow collector and traffic analyzer with a modern web interface.</strong>
+  <strong>Lightweight NetFlow collection, network traffic monitoring, and historical analytics in one web interface.</strong>
 </p>
 
 <p align="center">
-  Monitor network traffic, analyze flows, discover top talkers, inspect conversations, and track exporters from a simple Docker-based application.
+  <a href="https://github.com/RyVolodya/simple-netflow-server/releases/latest"><img src="https://img.shields.io/github/v/release/RyVolodya/simple-netflow-server?label=Latest%20Release&logo=github" alt="Latest release"></a>
+  <a href="https://github.com/RyVolodya/simple-netflow-server#installation"><img src="https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white" alt="Docker Ready"></a>
+  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-Database-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL"></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-Frontend-61DAFB?logo=react&logoColor=black" alt="React"></a>
+  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white" alt="FastAPI"></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/GoFlow2-Collector-00ADD8?logo=go&logoColor=white" alt="GoFlow2"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/RyVolodya/simple-netflow-server">GitHub Repository</a>
+  <a href="https://github.com/RyVolodya/simple-netflow-server/releases/latest">Download latest release</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="https://github.com/RyVolodya/simple-netflow-server/issues">Report an issue</a>
 </p>
 
-------------------------------------------------------------------------
+---
 
 ## About
 
-**Simple NetFlow Server** is a lightweight network traffic monitoring
-and analysis platform for collecting and analyzing flow data from
-routers, switches, firewalls, and other network devices.
+**Simple NetFlow Server** is an open-source network traffic monitoring and analysis platform for routers, switches, firewalls, and other flow-exporting devices. It combines a GoFlow2 collector, a FastAPI backend, a PostgreSQL database, and a React frontend in Docker.
 
-It provides a clean web interface for traffic analysis without the
-complexity of large monitoring platforms. It is designed for home labs,
-small and medium networks, and network engineers who need a practical
-NetFlow analyzer.
+Designed for home labs, smaller networks, and network engineers, it offers traffic dashboards, detailed flow investigation, source-to-destination conversations, exporter and SNMP discovery, and historical traffic analysis without the complexity of large monitoring platforms.
 
-The application runs in Docker and combines a flow collector, FastAPI
-backend, PostgreSQL database, and web frontend.
+The v0.8.x storage model keeps recent traffic in **Detailed Conversations** and older data as compact **5-minute historical statistics**. This supports short-term troubleshooting and longer-term analysis with reduced storage requirements.
 
-Starting with the v0.8.x storage model, recent traffic is kept as
-**Detailed Conversations**, while older traffic can be retained as
-compact **5-minute historical statistics**. This provides detailed
-short-term troubleshooting together with storage-efficient long-term
-analysis.
-
-**Current version:** `v0.8.7`
-
-**Project repository:**
-https://github.com/RyVolodya/simple-netflow-server
+**Latest release:** [GitHub Releases](https://github.com/RyVolodya/simple-netflow-server/releases/latest) (v0.8.43 at the time of this documentation update; the badge above tracks future releases automatically).
 
 ## Features
 
 ### Dashboard
 
--   Total Traffic and Total Flows
--   Exporters and Interfaces
--   Database Size
--   Collector / Backend / Database status
--   Top Source Traffic
--   Top Destination Traffic
--   Top Devices
--   Top Applications
--   Top Interfaces
--   Traffic history
--   Configurable analysis periods
--   Drill-down from charts into filtered flow data
--   Cached dashboard summaries to reduce repeated database load
+The main monitoring overview provides:
+
+- Total Traffic and Total Flows, exporters and interfaces, and database size.
+- Collector, Backend, and Database status.
+- Top source and destination traffic, devices, applications, and interfaces.
+- Traffic history, selectable periods, and drill-down into filtered flows.
+- Cached dashboard summaries to reduce repeated database queries.
 
 ### Flows
 
-Advanced filtering by time period, custom From/To range, Exporter,
-Interface, Source/Destination IP, Protocol and Source/Destination port.
+Explore collected traffic with filters for time period, custom `From` / `To`, exporter, interface, source/destination IP, protocol, and source/destination ports.
 
-Two modes are available:
+- **Detailed:** recent service-oriented conversation records, including time, exporter, endpoints, protocol, service, interfaces, traffic, packets, and represented flow count.
+- **Summary:** aggregated traffic matching the selected filters.
+- Pagination (10 / 25 / 50 / 100), sorting, Excel export, and print-friendly tables.
+- Human-readable traffic sizes (KB, MB, GB, etc.) in exported and printed results.
 
--   **Detailed** --- recent service-oriented conversation records with
-    timestamps, exporter, source/destination, protocol, service,
-    interfaces, traffic, packets and represented flow count.
--   **Summary** --- aggregated traffic for the current filters.
-
-Time presets automatically follow the configured **Detailed
-Conversations retention**.
-
-`Custom period` automatically selects the storage layer:
-
--   If **both From and To are inside the Detailed retention window**,
-    detailed data is displayed.
--   If **either From or To is outside the Detailed retention window**,
-    compact **5-minute Statistics** are displayed.
-
-Pagination (10 / 25 / 50 / 100), sorting and filtered analysis are
-supported.
+Presets follow the configured Detailed Conversations retention. For custom periods, the application selects the available detailed or historical statistics layer as described under [Storage & Retention](#storage--retention).
 
 ### Conversations
 
-The **Conversations** page shows communication between hosts, aggregated
-as:
+Analyze communication between hosts, grouped by **Source IP → Destination IP**, with source/destination, traffic, packets, and flow count. Interface-based **Input Interface → Output Interface** grouping is also available.
 
-``` text
-Source IP → Destination IP
-```
+- Table and chart views, with Top 10 / 25 / 50 / 100 selections.
+- Filtering and custom time periods.
+- Excel export and print-friendly tables.
+- Automatic use of detailed or historical statistics for the selected time range.
 
-Each conversation includes Source IP, Destination IP, Total Traffic,
-Packets and Flow count. Results are ordered from highest traffic to
-lowest.
+### Traffic
 
-Conversation analysis can also use **Input Interface → Output
-Interface** grouping.
+The **Traffic** tab (formerly **Analysis**) provides interactive traffic analytics for:
 
-Available views:
+- **Devices:** compare traffic by exporter/device.
+- **Protocols:** inspect traffic by protocol/service.
+- **Interfaces:** analyze traffic by network interface.
 
--   Table
--   Chart
--   Top 10 / 25 / 50 / 100
+Choose preset periods such as 1, 6, 12, or 24 hours, 7 or 30 days, or specify a **Custom period**. Time limits are applied to the chart, including the exact selected starting boundary rather than shifting it to the next aggregation tick.
 
-The same Smart Custom Period logic used by Flows applies here: recent
-custom ranges use Detailed data, while ranges crossing the Detailed
-retention boundary use 5-minute historical Statistics.
+**Custom period behavior:**
+
+| From | To | Result |
+| --- | --- | --- |
+| Set | Set | From the specified start to the specified end |
+| Set | Empty | From the specified start until now |
+| Empty | Set | From the earliest available retained data until the specified end |
+| Empty | Empty | Last 24 hours |
+
+Chart resolution and available data depend on the selected range and retention settings. Historical source-to-destination statistics retain 5-minute resolution.
 
 ### Exporters
 
--   Automatic exporter discovery
--   Active / Idle status
--   Last flow received
--   SNMP configuration
--   Device hostname discovery
--   Interface discovery
--   Delete exporter and associated traffic data
+- Automatic exporter discovery and active/idle status.
+- Last flow received and device hostname discovery.
+- SNMP configuration and network-interface discovery.
+- Exporter deletion with associated traffic-data cleanup.
+
+### Informational
+
+The **Informational** tab provides a consolidated view of application and system information, including version/status details and configured DNS settings. The DNS section displays separate primary and secondary IPv4 and IPv6 server addresses, or **Not configured** when a field is empty.
+
+### Settings & User Management
+
+- Configure Detailed Conversations and Statistics retention, application preferences, and the browser title.
+- Administrator and User access roles.
+- **Administrator:** manage users, exporters, SNMP, retention, and application settings.
+- **User:** view monitoring data, investigate traffic, and change their password.
+- Release/version checks and interface refinements, including responsive filters and date/time controls.
 
 ### SNMP Enrichment
 
-SNMP enrichment can retrieve device hostnames, interface names and
-interface indexes, allowing readable interface names such as `ether1`,
-`VLAN100` or `GigabitEthernet0/1` instead of only numeric ifIndex
-values.
-
-### Storage & Retention
-
-Storage is divided into two levels.
-
-**Detailed Conversations**
-
-Recent service-oriented conversation data can be retained for:
-
-``` text
-1 / 3 / 6 / 12 / 24 hours
-```
-
-**Statistics**
-
-Historical statistics are configured in **days**:
-
-``` text
-Minimum:     1 day
-Recommended: up to 30 days
-```
-
-Longer retention is supported but requires additional PostgreSQL
-storage.
-
-Historical Source → Destination conversations use a fixed **5-minute
-resolution** and preserve exporter, source/destination IP, protocol,
-service, input/output interfaces, traffic, packets and flow count.
-
-Ephemeral client ports and unnecessary per-flow metadata are not
-retained in historical conversations, reducing database growth.
-
-#### Smart Custom Period
-
-If both `From` and `To` are inside the current Detailed Conversations
-retention window, Flows and Conversation use **Detailed data**.
-
-If either boundary is outside that window, they automatically use
-**5-minute Statistics**.
-
-Example with 6-hour Detailed retention:
-
-``` text
-Detailed window: 12:00 → 18:00
-
-13:00 → 17:30 = Detailed
-11:00 → 17:30 = 5-minute Statistics
-13:00 → 18:30 = 5-minute Statistics
-10:00 → 11:00 = 5-minute Statistics
-```
-
-Available preset periods also adapt to Detailed retention. For example,
-6-hour retention provides `1h / 3h / 6h / Custom period`.
-
-### User Management
-
-**Administrator:** full access, exporter/SNMP management, retention and
-application settings, users and passwords.
-
-**User:** view dashboards, analyze flows/conversations, and change own
-password.
-
-### Responsive UI Improvements
-
-Flows and Conversation filters have been improved for both desktop and
-mobile use:
-
--   Mobile filters stay within the screen width without horizontal
-    overflow
--   Mobile `From / To` controls include a date/time format hint
--   Desktop `From / To` fields match the width of other filter controls
--   Duplicate desktop datetime hints were removed
-
-### Application Status & Version
-
-Application and Backend version checks are synchronized in **v0.8.7**.
-This fixes the Backend status indicator incorrectly appearing as a
-warning when the backend is running the current application version.
-
-------------------------------------------------------------------------
+SNMP discovery resolves device hostnames, interface names, and ifIndex values, so interfaces can appear as `ether1`, `VLAN100`, or `GigabitEthernet0/1` instead of numeric identifiers.
 
 ## Screenshots
 
-> Store screenshots in `/docs/images/`.
+Screenshots are stored in [`docs/images/`](docs/images/). Existing images may be replaced with updated captures using the same filenames. **`traffic.png` and `informational.png` are reserved for the two new screenshots; upload them to this folder before publishing to avoid broken images.**
 
 ### Dashboard
 
@@ -219,134 +124,169 @@ warning when the backend is running the current application version.
 
 ### Flows
 
-![Detailed Flows](docs/images/flows.png)
+![Flows](docs/images/flows.png)
 
 ### Conversations
 
 ![Conversations](docs/images/conversations.png)
 
+### Traffic
+
+<!-- Add docs/images/traffic.png to the repository. -->
+![Traffic tab — Devices, Protocols, and Interfaces](docs/images/traffic.png)
+
 ### Exporters
 
 ![Exporters](docs/images/exporters.png)
+
+### Informational
+
+<!-- Add docs/images/informational.png to the repository. -->
+![Informational tab — application status and DNS configuration](docs/images/informational.png)
 
 ### Settings
 
 ![Settings](docs/images/settings.png)
 
-------------------------------------------------------------------------
-
 ## Architecture
 
-``` text
-Router / Switch
-      │
-      │ NetFlow / IPFIX
-      ▼
-┌───────────────┐
-│ Flow Collector│
-└───────┬───────┘
-        ▼
-┌───────────────┐
-│    Backend    │
-│    FastAPI    │
-└───────┬───────┘
-        ▼
-┌───────────────┐
-│  PostgreSQL   │
-│ Raw + Stats   │
-└───────┬───────┘
-        ▼
-┌───────────────┐
-│ Web Frontend  │
-└───────────────┘
+```text
+Network device (NetFlow export)
+           |
+           v
+      GoFlow2 Collector
+           |
+           v
+    Persistent JSONL spool
+           |
+           v
+       FastAPI Backend <----> PostgreSQL
+           ^                        |
+           |                        |
+           +---- React Frontend ----+
 ```
 
-Main Docker services: `frontend`, `backend`, `collector`, `postgres`,
-and `spool-guard`.
+Main Docker services are `frontend`, `backend`, `collector`, `postgres`, and `spool-guard` on the `simple-netflow` network.
 
-All services use the shared Docker network `simple-netflow`.
-
-The collector writes through a persistent JSONL spool. Crash-safe
-rotation and the `spool-guard` service protect the spool from
-uncontrolled growth. Default protection limits are 512 MB hard limit,
-384 MB resume threshold and 128 MiB rotation size.
+The collector writes to a persistent JSONL spool. Crash-safe rotation and `spool-guard` protect against uncontrolled spool growth. Default limits are a **512 MB hard limit**, **384 MB resume threshold**, and **128 MiB rotation size**. The project includes configurable frontend and backend settings through `.env`.
 
 ## Installation
 
 ### Requirements
 
--   Linux server
--   Docker
--   Docker Compose plugin
+- Linux server with Docker Engine and the Docker Compose plugin.
+- UDP access from network devices to the NetFlow collector port (default `2055`).
 
-Clone the official repository:
+Clone the repository:
 
-``` bash
+```bash
 git clone https://github.com/RyVolodya/simple-netflow-server.git
 cd simple-netflow-server
 ```
 
-Start the application:
+Optional: create your environment file before starting:
 
-``` bash
-docker compose up -d --build
+```bash
+cp .env.example .env
 ```
 
-Check status:
+Review passwords and network settings in `.env`, then run the published images:
 
-``` bash
-docker compose ps
-```
-
-## Web Interface
-
-Default:
-
-``` text
-http://SERVER-IP:8080
-```
-
-Optional `.env` setting:
-
-``` env
-FRONTEND_PORT=3080
-```
-
-Restart after changing it:
-
-``` bash
-docker compose down
+```bash
 docker compose up -d
 ```
 
-## Default Login
+For a local build from source, use the repository's local-build Compose configuration when available. Check service status:
 
-``` text
+```bash
+docker compose ps
+```
+
+### Web Interface
+
+Default URL: `http://SERVER-IP:8080`
+
+Change the published web port in `.env`, for example:
+
+```dotenv
+FRONTEND_PORT=3080
+```
+
+Apply changes by recreating the affected container:
+
+```bash
+docker compose up -d --force-recreate frontend
+```
+
+### First Login
+
+Default initial credentials (only for a new installation):
+
+```text
 Username: admin
 Password: netflow
 ```
 
-> \[!IMPORTANT\] Change the default administrator password after the
-> first login and before production use.
+> [!IMPORTANT]
+> Change the default administrator password before exposing the application to untrusted networks. Set a strong `ADMIN_PASSWORD` before the first start; these initialization variables do not automatically replace existing user passwords.
+
+### IPv4 / IPv6 DNS Configuration
+
+Configure primary/secondary DNS upstream addresses independently by protocol in `.env`:
+
+```dotenv
+BACKEND_DNS_IPV4_PRIMARY=1.1.1.1
+BACKEND_DNS_IPV4_SECONDARY=1.0.0.1
+BACKEND_DNS_IPV6_PRIMARY=2606:4700:4700::1111
+BACKEND_DNS_IPV6_SECONDARY=2606:4700:4700::1001
+```
+
+All four addresses are optional. Empty values are ignored; when no upstream DNS values are configured, Docker's standard DNS behavior is used. The legacy `BACKEND_DNS` setting is supported for backward compatibility when the new four fields are empty. IPv6 upstream DNS requires appropriate IPv6 connectivity from the container.
+
+### Docker IPv6 Networking
+
+For standard Docker Compose deployment, set:
+
+```dotenv
+DOCKER_IPV6_ENABLED=true
+```
+
+The Compose network declares `enable_ipv6` using this value; with `false` (the default), IPv6 is disabled on this project network. Docker must support creation of an IPv6-enabled bridge network. A working Docker IPv6 network does not automatically guarantee public IPv6 routing.
+
+`DOCKER_IPV6_MODE=auto` is used by the optional `deploy.sh` deployment script; **plain `docker compose` does not use this detection setting**. If the `simple-netflow` network already exists without IPv6, recreate it to apply the change (this temporarily stops services):
+
+```bash
+docker compose down
+docker compose up -d
+```
+
+Do **not** add `-v` to `docker compose down` if you want to retain the PostgreSQL and spool volumes.
+
+Verify the network:
+
+```bash
+docker network inspect simple-netflow --format '{{.EnableIPv6}}'
+docker network inspect simple-netflow --format '{{json .IPAM.Config}}'
+```
 
 ## NetFlow Collector
 
-Configure devices to send flow data to:
+Configure your router or switch to export NetFlow to:
 
-``` text
-Collector IP: SERVER-IP
-Collector Port: 2055/UDP
+```text
+Collector host: SERVER-IP
+Collector port: 2055/UDP
 ```
 
-UFW example:
+Open the firewall if necessary:
 
-``` bash
+```bash
 sudo ufw allow 2055/udp
 ```
 
-## MikroTik Example
+### MikroTik RouterOS Example
 
-``` routeros
+```routeros
 /ip traffic-flow
 set enabled=yes
 
@@ -354,16 +294,11 @@ set enabled=yes
 add dst-address=SERVER-IP port=2055 version=9
 ```
 
-Verify:
+Verify with `/ip traffic-flow print` and `/ip traffic-flow target print`. Enable the appropriate interfaces for traffic-flow collection in your RouterOS configuration.
 
-``` routeros
-/ip traffic-flow print
-/ip traffic-flow target print
-```
+### Cisco IOS Example
 
-## Cisco IOS Example
-
-``` cisco
+```cisco
 ip flow-export destination SERVER-IP 2055
 ip flow-export version 9
 ip flow-export source GigabitEthernet0/0
@@ -373,110 +308,86 @@ interface GigabitEthernet0/0
  ip flow egress
 ```
 
-Verify:
+Verify with `show ip flow export` and `show ip cache flow`. Command support and interface names depend on the Cisco model and IOS version.
 
-``` cisco
-show ip flow export
-show ip cache flow
+## Storage & Retention
+
+Two data tiers balance troubleshooting detail with database storage usage.
+
+| Layer | Retention | Purpose |
+| --- | --- | --- |
+| **Detailed Conversations** | Configurable: 1 / 3 / 6 / 12 / 24 hours | Recent, service-oriented flow investigation |
+| **Statistics** | Days (minimum 1; 30 recommended) | Compact long-term historical traffic analysis |
+
+The historical Source → Destination tier uses fixed 5-minute buckets. It retains exporter, source/destination IP, protocol, service, interfaces, traffic, packets, and flow count, while omitting ephemeral client ports and unnecessary per-flow metadata.
+
+### Smart Custom Period
+
+For the Flows and Conversations tabs:
+
+- If the requested interval lies within the Detailed retention window, the application uses detailed data.
+- If a boundary falls outside that window, it uses historical Statistics for the requested interval.
+
+Example with 6-hour Detailed retention and the current time of 18:00:
+
+```text
+Detailed retention window: 12:00–18:00
+13:00–17:30 → Detailed Conversations
+11:00–17:30 → Historical Statistics
+10:00–11:00 → Historical Statistics
 ```
 
-## Database Design
-
-``` text
-Incoming Flow
-     │
-     ├──── Detailed Conversations
-     │        ├── Service-oriented aggregation
-     │        └── 1 / 3 / 6 / 12 / 24 hour retention
-     │
-     └──── Historical Statistics
-              ├── 5-minute Source → Destination buckets
-              ├── Compact service-oriented dimensions
-              └── Retention configured in days
-```
-
-Historical statistics intentionally omit ephemeral client ports to
-reduce storage requirements while preserving useful traffic-analysis
-dimensions.
+Available presets also adapt to Detailed retention. Historical data is not recoverable once removed by an earlier retention policy.
 
 ## Updating
 
-``` bash
+To update a deployment tracking `latest` images:
+
+```bash
 git pull
-docker compose down --remove-orphans
-docker compose up -d --build --remove-orphans
+docker compose pull
+docker compose up -d --remove-orphans
 ```
 
-Upgrading to **v0.8.7** does **not** require deleting the PostgreSQL
-database or Docker volumes.
+For local source builds, rebuild images with the matching local-build Compose configuration. To pin a published release, set `APP_IMAGE_TAG` to a release tag in `.env` (for example `v0.8.43`) and pull/recreate the services.
 
-The historical statistics structures are initialized automatically.
-Historical Source → Destination data that was already deleted by an
-older retention policy cannot be reconstructed.
+Upgrades within the current release series are intended to preserve PostgreSQL and named Docker volumes. **Do not remove volumes unless you intend to delete stored data.** Review the release notes for migration-specific instructions.
 
-## Logs
+## Logs & Troubleshooting
 
-``` bash
+```bash
 docker compose logs -f
 docker compose logs -f backend
 docker compose logs -f collector
 docker compose logs -f postgres
 ```
 
+Check the application and collector status in the Dashboard. For IPv6 issues, inspect Docker bridge/network settings and confirm IPv6 connectivity from the relevant container rather than relying only on the host's IPv6 address.
+
 ## Project Goals
 
--   Simple deployment
--   Low resource usage
--   Clean and responsive GUI
--   Useful traffic visualization
--   Fast troubleshooting
--   Short-term detailed conversation analysis
--   Storage-efficient long-term statistics
--   Historical Source → Destination analysis
--   Easy Docker deployment
-
-The goal is to provide a lightweight and practical NetFlow analyzer for
-everyday network engineering tasks.
+Simple deployment, practical real-time traffic investigation, storage-efficient historical reporting, a clean responsive GUI, and useful flow analytics for everyday network engineering tasks.
 
 ## Roadmap
 
--   Extended IPFIX support
--   IPv6 analysis improvements
--   DNS / reverse DNS enrichment
--   ASN and GeoIP enrichment
--   More conversation analytics
--   Report export
--   Additional SNMP information
--   Notifications and alerts
+- Extended IPFIX capabilities and IPv6 flow-analysis improvements.
+- Additional DNS, reverse-DNS, ASN, and GeoIP enrichment.
+- Expanded reporting, alerts, and SNMP information.
 
 ## Contributing
 
-Contributions, bug reports and feature requests are welcome.
+Contributions, bug reports, and feature requests are welcome in [GitHub Issues](https://github.com/RyVolodya/simple-netflow-server/issues).
 
-Please use the repository issue tracker:
-
-https://github.com/RyVolodya/simple-netflow-server/issues
-
-When reporting an issue, include:
-
--   Simple NetFlow Server version
--   Docker version
--   Device/vendor
--   NetFlow/IPFIX version
--   Relevant logs
--   Steps to reproduce
+Include the Simple NetFlow Server version, Docker version, network-device vendor/model, flow protocol/version, relevant logs, and reproduction steps when reporting a bug.
 
 ## License
 
-This project is licensed under the GPLv3 License.
-See the [LICENSE](LICENSE) file for details.
+Licensed under [GPL-3.0](LICENSE).
 
 Copyright © 2026 Volodymyr Rybak.
 
 ## Author
 
-Created and maintained by **RyVolodya**.
+Created and maintained by **[RyVolodya](https://github.com/RyVolodya)**.
 
-Project: https://github.com/RyVolodya/simple-netflow-server
-
-If you find this project useful, consider giving the repository a ⭐.
+[Project repository](https://github.com/RyVolodya/simple-netflow-server) — if the project is useful, consider giving it a ⭐.
