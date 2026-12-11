@@ -116,7 +116,9 @@ SNMP discovery resolves device hostnames, interface names, and ifIndex values, s
 
 ## Screenshots
 
-Screenshots are stored in [`docs/images/`](docs/images/). Existing images may be replaced with updated captures using the same filenames. **`traffic.png` and `informational.png` are reserved for the two new screenshots; upload them to this folder before publishing to avoid broken images.**
+### Dashboard (Light theme)
+
+![Dashboard](docs/images/dashboard-white.png)
 
 ### Dashboard
 
