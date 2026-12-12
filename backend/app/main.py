@@ -35,7 +35,7 @@ COLLECTOR_PID = int(os.getenv("COLLECTOR_PID", "1"))
 DEFAULT_RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", "30"))
 DEFAULT_RAW_RETENTION_HOURS = int(os.getenv("RAW_RETENTION_HOURS", "24"))
 DEFAULT_STATS_RETENTION_DAYS = int(os.getenv("STATS_RETENTION_DAYS", "30"))
-VERSION = "0.8.45"
+VERSION = "0.8.46"
 DEFAULT_ADMIN_USER = os.getenv("ADMIN_USERNAME", "admin")
 DEFAULT_ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "netflow")
 SESSION_HOURS = int(os.getenv("SESSION_HOURS", "24"))
@@ -1144,7 +1144,7 @@ def bootstrap_metadata():
     with conn() as c, c.cursor() as cur:
         cur.execute("ALTER TABLE exporters ADD COLUMN IF NOT EXISTS custom_name TEXT")
         cur.execute("ALTER TABLE interfaces ADD COLUMN IF NOT EXISTS custom_name TEXT")
-        cur.execute("INSERT INTO app_settings(key,value) VALUES('dns_resolution_enabled','false') ON CONFLICT(key) DO NOTHING")
+        cur.execute("INSERT INTO app_settings(key,value) VALUES('dns_resolution_enabled','false'),('dns_local_resolution_enabled','true') ON CONFLICT(key) DO NOTHING")
         cur.execute(
             """INSERT INTO exporters(ip, first_seen, last_seen)
                SELECT exporter, min(first_seen), max(last_seen)
@@ -2473,7 +2473,7 @@ def version_check():
 def settings():
     raw=detailed_retention_hours()
     stats_days=max(1,int(get_setting('stats_retention_days',DEFAULT_STATS_RETENTION_DAYS)))
-    return {"raw_retention_total_hours":raw,"stats_retention_days":stats_days,"stats_resolution_minutes":int(get_setting("stats_resolution_minutes",5)),"dns_servers":[v for v in dns_configuration().values() if v],"dns_configuration":dns_configuration(),"dns_resolution_enabled":get_setting('dns_resolution_enabled','false').lower()=='true',**storage_breakdown()}
+    return {"raw_retention_total_hours":raw,"stats_retention_days":stats_days,"stats_resolution_minutes":int(get_setting("stats_resolution_minutes",5)),"dns_servers":[v for v in dns_configuration().values() if v],"dns_configuration":dns_configuration(),"dns_resolution_enabled":get_setting('dns_resolution_enabled','false').lower()=='true',"dns_local_resolution_enabled":get_setting('dns_local_resolution_enabled','true').lower()=='true',**storage_breakdown()}
 
 @app.put("/api/settings/retention")
 async def update_retention(request: Request):
@@ -2599,10 +2599,26 @@ def delete_ip_name(ip: str):
 
 @app.put("/api/settings/dns-resolution")
 async def set_dns_resolution(request: Request):
-    try: enabled=bool((await request.json()).get('enabled'))
+    try: payload=await request.json()
     except Exception: raise HTTPException(400,'Invalid JSON request body')
-    set_setting('dns_resolution_enabled','true' if enabled else 'false')
-    return {"status":"ok","dns_resolution_enabled":enabled}
+    if not isinstance(payload,dict) or not any(k in payload for k in ('enabled','local_enabled')):
+        raise HTTPException(400,'Missing DNS resolution setting')
+    for key in ('enabled','local_enabled'):
+        if key in payload and not isinstance(payload[key],bool):
+            raise HTTPException(400,'DNS resolution settings must be boolean')
+    for key,setting in (('enabled','dns_resolution_enabled'),('local_enabled','dns_local_resolution_enabled')):
+        if key in payload: set_setting(setting,'true' if payload[key] else 'false')
+    return {"status":"ok","dns_resolution_enabled":get_setting('dns_resolution_enabled','false').lower()=='true',"dns_local_resolution_enabled":get_setting('dns_local_resolution_enabled','true').lower()=='true'}
+
+_LOCAL_PTR_NETWORKS=tuple(ipaddress.ip_network(n) for n in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','fc00::/7'))
+
+def ptr_lookup_allowed(obj, local_enabled, global_enabled):
+    if obj.version==6 and obj.ipv4_mapped is not None:
+        obj=obj.ipv4_mapped
+    if any(obj.version==n.version and obj in n for n in _LOCAL_PTR_NETWORKS):
+        return local_enabled
+    return global_enabled and obj.is_global and not obj.is_multicast and not obj.is_reserved
+
 
 @app.get("/api/ip-labels")
 def ip_labels(ips: str = Query(default="", max_length=10000)):
@@ -2614,15 +2630,15 @@ def ip_labels(ips: str = Query(default="", max_length=10000)):
         except ValueError: pass
     if not requested: return {}
     enabled=get_setting('dns_resolution_enabled','false').lower()=='true'
+    local_enabled=get_setting('dns_local_resolution_enabled','true').lower()=='true'
     out={}
     with conn() as c,c.cursor() as cur:
         cur.execute("SELECT host(ip) ip,name FROM ip_names WHERE ip = ANY(%s::inet[])",(requested,))
         manual={r['ip']:r['name'] for r in cur.fetchall()}
         for ip in requested:
             if ip in manual: out[ip]={"name":manual[ip],"source":"manual"}; continue
-            if not enabled: continue
             obj=ipaddress.ip_address(ip)
-            if not obj.is_global: continue
+            if not ptr_lookup_allowed(obj,local_enabled,enabled): continue
             cur.execute("SELECT hostname,resolved_at FROM dns_cache WHERE ip=%s::inet",(ip,)); cached=cur.fetchone()
             if cached and cached['resolved_at'] > datetime.now(timezone.utc)-timedelta(hours=24):
                 if cached['hostname']: out[ip]={"name":cached['hostname'],"source":"dns"}
