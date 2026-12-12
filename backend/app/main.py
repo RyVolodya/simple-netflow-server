@@ -35,7 +35,7 @@ COLLECTOR_PID = int(os.getenv("COLLECTOR_PID", "1"))
 DEFAULT_RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", "30"))
 DEFAULT_RAW_RETENTION_HOURS = int(os.getenv("RAW_RETENTION_HOURS", "24"))
 DEFAULT_STATS_RETENTION_DAYS = int(os.getenv("STATS_RETENTION_DAYS", "30"))
-VERSION = "0.8.43"
+VERSION = "0.8.44"
 DEFAULT_ADMIN_USER = os.getenv("ADMIN_USERNAME", "admin")
 DEFAULT_ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "netflow")
 SESSION_HOURS = int(os.getenv("SESSION_HOURS", "24"))
@@ -1656,14 +1656,18 @@ def traffic_periods():
 @app.get("/api/traffic-timeseries")
 def traffic_timeseries(hours: int = 24):
     h=min(max(hours,1),detailed_retention_hours())
+    resolution = int(get_setting("stats_resolution_minutes", 5))
+    if resolution not in (5, 10, 20, 30, 60):
+        resolution = 5
     with conn() as c,c.cursor() as cur:
         # Keep the rolling time filter, including partial edge buckets.
         # Generate missing buckets at query time; never insert synthetic flows.
         cur.execute("""WITH bounds AS (
                            SELECT now() - (%s * interval '1 hour') AS start_at,
-                                  now() AS end_at
+                                  now() AS end_at,
+                                  make_interval(mins => %s) AS step
                        ), totals AS (
-                           SELECT date_bin(interval '10 minutes', f.bucket,
+                           SELECT date_bin(b.step, f.bucket,
                                            timestamptz '2000-01-01 00:00:00+00') AS bucket,
                                   sum(f.bytes)::bigint AS bytes,
                                   sum(f.packets)::bigint AS packets,
@@ -1673,16 +1677,16 @@ def traffic_timeseries(hours: int = 24):
                            GROUP BY 1
                        ), timeline AS (
                            SELECT generate_series(
-                               date_bin(interval '10 minutes', start_at, timestamptz '2000-01-01 00:00:00+00'),
-                               date_bin(interval '10 minutes', end_at, timestamptz '2000-01-01 00:00:00+00'),
-                               interval '10 minutes') AS bucket
+                               date_bin(step, start_at, timestamptz '2000-01-01 00:00:00+00'),
+                               date_bin(step, end_at, timestamptz '2000-01-01 00:00:00+00'),
+                               step) AS bucket
                            FROM bounds
                        )
-                       SELECT t.bucket, coalesce(a.bytes, 0)::bigint AS bytes,
+                       SELECT t.bucket, %s::int AS resolution_minutes, coalesce(a.bytes, 0)::bigint AS bytes,
                               coalesce(a.packets, 0)::bigint AS packets,
                               coalesce(a.flows, 0)::bigint AS flows
                        FROM timeline t LEFT JOIN totals a ON a.bucket = t.bucket
-                       ORDER BY t.bucket""", (h,))
+                       ORDER BY t.bucket""", (h, resolution, resolution))
         return cur.fetchall()
 
 
