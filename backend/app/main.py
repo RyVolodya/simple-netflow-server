@@ -35,7 +35,7 @@ COLLECTOR_PID = int(os.getenv("COLLECTOR_PID", "1"))
 DEFAULT_RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", "30"))
 DEFAULT_RAW_RETENTION_HOURS = int(os.getenv("RAW_RETENTION_HOURS", "24"))
 DEFAULT_STATS_RETENTION_DAYS = int(os.getenv("STATS_RETENTION_DAYS", "30"))
-VERSION = "0.8.44"
+VERSION = "0.8.45"
 DEFAULT_ADMIN_USER = os.getenv("ADMIN_USERNAME", "admin")
 DEFAULT_ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "netflow")
 SESSION_HOURS = int(os.getenv("SESSION_HOURS", "24"))
@@ -1562,6 +1562,13 @@ def top_interfaces(hours: int = 1, limit: int = 10):
         return cur.fetchall()
 
 
+def traffic_chart_resolution(start: datetime, end: datetime) -> int:
+    if end - start <= timedelta(hours=24):
+        return 5
+    resolution = int(get_setting("stats_resolution_minutes", 5))
+    return resolution if resolution in (5, 10, 20, 30, 60) else 5
+
+
 @app.get("/api/analysis")
 def analysis(mode: str = "devices", exporter: Optional[str] = None,
              start: Optional[datetime] = None, end: Optional[datetime] = None,
@@ -1590,9 +1597,7 @@ def analysis(mode: str = "devices", exporter: Optional[str] = None,
         start = (oldest or end-timedelta(hours=24)) if beginning else (aware(start) if start else end-timedelta(hours=24))
         if beginning and oldest and oldest >= end: start = end-timedelta(hours=24)
         if start >= end: raise HTTPException(400, "From must be earlier than To")
-        # Bound chart size while preserving volume; no interpolation of stored buckets.
-        minutes = max(5, math.ceil((end-start).total_seconds()/60/720))
-        step = next((n for n in (5, 10, 20, 30, 60, 120, 360, 720, 1440, 10080) if n >= minutes), minutes)
+        step = traffic_chart_resolution(start, end)
         interval = f"{step} minutes"
         where = f"{stamp} >= %s AND {stamp} < %s"
         params = [start,end]
@@ -1656,9 +1661,7 @@ def traffic_periods():
 @app.get("/api/traffic-timeseries")
 def traffic_timeseries(hours: int = 24):
     h=min(max(hours,1),detailed_retention_hours())
-    resolution = int(get_setting("stats_resolution_minutes", 5))
-    if resolution not in (5, 10, 20, 30, 60):
-        resolution = 5
+    resolution = 5
     with conn() as c,c.cursor() as cur:
         # Keep the rolling time filter, including partial edge buckets.
         # Generate missing buckets at query time; never insert synthetic flows.
