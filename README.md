@@ -45,7 +45,7 @@ Designed for home labs, smaller networks, and network engineers, it offers traff
 
 The v0.8.x storage model keeps recent traffic in **Detailed Conversations** and older data as compact historical statistics with configurable aggregation intervals. This supports short-term troubleshooting and longer-term analysis with reduced storage requirements.
 
-**Latest release:** [GitHub Releases](https://github.com/RyVolodya/simple-netflow-server/releases/latest) (v0.8.45 at the time of this documentation update; the badge above tracks future releases automatically).
+**Latest release:** [GitHub Releases](https://github.com/RyVolodya/simple-netflow-server/releases/latest) (v0.8.46 at the time of this documentation update; the badge above tracks future releases automatically).
 
 ## Features
 
@@ -392,7 +392,7 @@ docker compose pull
 docker compose up -d --remove-orphans
 ```
 
-For local source builds, rebuild images with the matching local-build Compose configuration. To pin a published release, set `APP_IMAGE_TAG` to a release tag in `.env` (for example `v0.8.45`) and pull/recreate the services.
+For local source builds, rebuild images with the matching local-build Compose configuration. To pin a published release, set `APP_IMAGE_TAG` to a release tag in `.env` (for example `v0.8.46`) and pull/recreate the services.
 
 Upgrades within the current release series are intended to preserve PostgreSQL and named Docker volumes. **Do not remove volumes unless you intend to delete stored data.** Review the release notes for migration-specific instructions.
 
