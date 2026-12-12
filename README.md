@@ -34,7 +34,16 @@
 
 Designed for home labs, smaller networks, and network engineers, it offers traffic dashboards, detailed flow investigation, source-to-destination conversations, exporter and SNMP discovery, and historical traffic analysis without the complexity of large monitoring platforms.
 
-The v0.8.x storage model keeps recent traffic in **Detailed Conversations** and older data as compact **5-minute historical statistics**. This supports short-term troubleshooting and longer-term analysis with reduced storage requirements.
+**Supported flow protocols:**
+
+| Protocol | Default collector port |
+| --- | --- |
+| NetFlow v5 | 2055/UDP |
+| NetFlow v9 | 2055/UDP |
+| NetFlow v10 (IPFIX) | 2055/UDP |
+| sFlow | 6343/UDP |
+
+The v0.8.x storage model keeps recent traffic in **Detailed Conversations** and older data as compact historical statistics with configurable aggregation intervals. This supports short-term troubleshooting and longer-term analysis with reduced storage requirements.
 
 **Latest release:** [GitHub Releases](https://github.com/RyVolodya/simple-netflow-server/releases/latest) (v0.8.43 at the time of this documentation update; the badge above tracks future releases automatically).
 
@@ -42,43 +51,56 @@ The v0.8.x storage model keeps recent traffic in **Detailed Conversations** and 
 
 ### Dashboard
 
-The main monitoring overview provides:
+The Dashboard provides a real-time overview of network activity.
 
-- Total Traffic and Total Flows, exporters and interfaces, and database size.
-- Collector, Backend, and Database status.
-- Top source and destination traffic, devices, applications, and interfaces.
-- Traffic history, selectable periods, and drill-down into filtered flows.
-- Cached dashboard summaries to reduce repeated database queries.
+**Information cards** at the top display:
+
+- **Flows, Traffic, and Packets** — collected flow count, traffic volume, and packet count over the last 24 hours.
+- **Exporters and Interfaces** — devices seen in flows and discovered network interfaces.
+- **Sources and Destinations** — unique source and destination IP addresses.
+- **Database size** — current PostgreSQL database size.
+
+The **Total Traffic** line chart shows traffic over time in 10-minute intervals, with a selectable period based on Detailed Conversations retention.
+
+Five interactive doughnut charts highlight the largest traffic consumers:
+
+- **Top Source Traffic** — top 10 source IP addresses by traffic volume.
+- **Top Destination Traffic** — top 10 destination IP addresses by traffic volume.
+- **Top 10 Devices** — traffic distribution across flow exporters.
+- **Top 10 Interfaces** — network interfaces with the highest traffic volume.
+- **Top 10 Applications** — traffic by application, protocol, and service port (for example, HTTPS · TCP/443).
+
+Each doughnut chart has its own 1, 3, 6, 12, or 24-hour period selector and ranked list. Click a chart segment to investigate matching records in Flows.
+
+The **Latest 10 Conversations** table displays the most recently updated conversations. The header shows Collector, Backend, and Database health status.
 
 ### Flows
 
-Explore collected traffic with filters for time period, custom `From` / `To`, exporter, interface, source/destination IP, protocol, and source/destination ports.
+Investigate network traffic using filters for time period, exporter, interface, IP addresses, protocol, and source/destination ports.
 
-- **Detailed:** recent service-oriented conversation records, including time, exporter, endpoints, protocol, service, interfaces, traffic, packets, and represented flow count.
-- **Summary:** aggregated traffic matching the selected filters.
-- Pagination (10 / 25 / 50 / 100), sorting, Excel export, and print-friendly tables.
-- Human-readable traffic sizes (KB, MB, GB, etc.) in exported and printed results.
+- **Detailed** — inspect conversation records with timestamps, endpoints, services, interfaces, traffic, packets, and flow counts.
+- **Summary** — view aggregated traffic grouped by endpoints, protocol, and service port.
+- Sort and paginate detailed results (10 / 25 / 50 / 100 rows), export to Excel, or print tables with human-readable traffic sizes.
 
-Presets follow the configured Detailed Conversations retention. For custom periods, the application selects the available detailed or historical statistics layer as described under [Storage & Retention](#storage--retention).
+The application automatically selects detailed or historical data for custom periods according to [Storage & Retention](#storage--retention).
 
 ### Conversations
 
-Analyze communication between hosts, grouped by **Source IP → Destination IP**, with source/destination, traffic, packets, and flow count. Interface-based **Input Interface → Output Interface** grouping is also available.
+Analyze communication grouped by **Source IP → Destination IP** or **Input Interface → Output Interface**.
 
-- Table and chart views, with Top 10 / 25 / 50 / 100 selections.
-- Filtering and custom time periods.
-- Excel export and print-friendly tables.
-- Automatic use of detailed or historical statistics for the selected time range.
+- Switch between table and doughnut chart views.
+- Filter by time range, exporter, IP addresses, protocol, ports, and input/output interfaces.
+- View the top 10 / 25 / 50 / 100 conversations by traffic, including packets and flow counts; export to Excel or print.
 
 ### Traffic
 
-The **Traffic** tab (formerly **Analysis**) provides interactive traffic analytics for:
+Analyze traffic trends using an interactive time-series chart and a summary table showing the total traffic for each selected series.
 
-- **Devices:** compare traffic by exporter/device.
-- **Protocols:** inspect traffic by protocol/service.
-- **Interfaces:** analyze traffic by network interface.
+- **Devices** — compare traffic across exporters.
+- **Protocols** — analyze traffic by network protocol.
+- **Interfaces** — compare traffic across network interfaces.
 
-Choose preset periods such as 1, 6, 12, or 24 hours, 7 or 30 days, or specify a **Custom period**. Time limits are applied to the chart, including the exact selected starting boundary rather than shifting it to the next aggregation tick.
+Select all exporters or a specific exporter and choose the series to display. Available periods are 1, 6, 12, or 24 hours, 7 or 30 days, and a **Custom period**. The default period is 24 hours.
 
 **Custom period behavior:**
 
@@ -89,40 +111,37 @@ Choose preset periods such as 1, 6, 12, or 24 hours, 7 or 30 days, or specify a 
 | Empty | Set | From the earliest available retained data until the specified end |
 | Empty | Empty | Last 24 hours |
 
-Chart resolution and available data depend on the selected range and retention settings. Historical source-to-destination statistics retain 5-minute resolution.
+The chart respects the selected time boundaries. Available data and chart resolution depend on retention and aggregation settings.
 
 ### Exporters
 
-- Automatic exporter discovery and active/idle status.
-- Last flow received and device hostname discovery.
-- SNMP configuration and network-interface discovery.
-- Exporter deletion with associated traffic-data cleanup.
+View automatically discovered flow exporters, their IP addresses, traffic, flow counts, interfaces, last activity, and active/idle status. Administrators can assign custom device names, configure SNMP, discover and name interfaces, and delete idle exporters together with their associated traffic data.
 
 ### Informational
 
-The **Informational** tab provides a consolidated view of application and system information, including version/status details and configured DNS settings. The DNS section displays separate primary and secondary IPv4 and IPv6 server addresses, or **Not configured** when a field is empty.
+View application version and update status, traffic counters, PostgreSQL storage usage (conversation data, indexes, and aggregates), spool status, statistics resolution, hourly cleanup interval, IPv4/IPv6 DNS settings, SNMP information, and collector protocols and ports.
 
 ### Settings & User Management
 
-- Configure Detailed Conversations and Statistics retention, application preferences, and the browser title.
-- Administrator and User access roles.
-- **Administrator:** manage users, exporters, SNMP, retention, and application settings.
-- **User:** view monitoring data, investigate traffic, and change their password.
-- Release/version checks and interface refinements, including responsive filters and date/time controls.
+- Customize the application name, IP address names, and service/port descriptions.
+- Enable or disable reverse DNS lookups for global IP addresses.
+- Configure Detailed Conversations retention, Statistics retention, and Statistics resolution (5 / 10 / 20 / 30 / 60 minutes).
+- Administrators can manage users and application settings; standard users can view monitoring data and change their own password.
+- Switch between light and dark themes using the header theme control.
 
 ### SNMP Enrichment
 
-SNMP discovery resolves device hostnames, interface names, and ifIndex values, so interfaces can appear as `ether1`, `VLAN100`, or `GigabitEthernet0/1` instead of numeric identifiers.
+SNMP v2c discovery retrieves hostnames, interface names, descriptions, aliases, speed, and status. Map ifIndex values to readable interface names such as `ether1`, `VLAN100`, or `GigabitEthernet0/1`.
 
 ## Screenshots
 
+### Dashboard (Dark theme)
+
+![Dashboard — dark theme](docs/images/dashboard.png)
+
 ### Dashboard (Light theme)
 
-![Dashboard](docs/images/dashboard-white.png)
-
-### Dashboard
-
-![Dashboard](docs/images/dashboard.png)
+![Dashboard — light theme](docs/images/dashboard-white.png)
 
 ### Flows
 
@@ -134,7 +153,6 @@ SNMP discovery resolves device hostnames, interface names, and ifIndex values, s
 
 ### Traffic
 
-<!-- Add docs/images/traffic.png to the repository. -->
 ![Traffic tab — Devices, Protocols, and Interfaces](docs/images/traffic.png)
 
 ### Exporters
@@ -143,7 +161,6 @@ SNMP discovery resolves device hostnames, interface names, and ifIndex values, s
 
 ### Informational
 
-<!-- Add docs/images/informational.png to the repository. -->
 ![Informational tab — application status and DNS configuration](docs/images/informational.png)
 
 ### Settings
@@ -153,7 +170,7 @@ SNMP discovery resolves device hostnames, interface names, and ifIndex values, s
 ## Architecture
 
 ```text
-Network device (NetFlow export)
+Network device (NetFlow / IPFIX / sFlow export)
            |
            v
       GoFlow2 Collector
@@ -177,7 +194,7 @@ The collector writes to a persistent JSONL spool. Crash-safe rotation and `spool
 ### Requirements
 
 - Linux server with Docker Engine and the Docker Compose plugin.
-- UDP access from network devices to the NetFlow collector port (default `2055`).
+- UDP access from network devices to the collector: `2055` for NetFlow/IPFIX and `6343` for sFlow.
 
 Clone the repository:
 
@@ -273,17 +290,19 @@ docker network inspect simple-netflow --format '{{json .IPAM.Config}}'
 
 ## NetFlow Collector
 
-Configure your router or switch to export NetFlow to:
+Configure your router or switch to export NetFlow, IPFIX, or sFlow to:
 
 ```text
 Collector host: SERVER-IP
-Collector port: 2055/UDP
+NetFlow / IPFIX: 2055/UDP
+sFlow: 6343/UDP
 ```
 
-Open the firewall if necessary:
+Open the firewall if necessary (prefer limiting access to trusted exporters):
 
 ```bash
 sudo ufw allow 2055/udp
+sudo ufw allow 6343/udp
 ```
 
 ### MikroTik RouterOS Example
@@ -321,7 +340,9 @@ Two data tiers balance troubleshooting detail with database storage usage.
 | **Detailed Conversations** | Configurable: 1 / 3 / 6 / 12 / 24 hours | Recent, service-oriented flow investigation |
 | **Statistics** | Days (minimum 1; 30 recommended) | Compact long-term historical traffic analysis |
 
-The historical Source → Destination tier uses fixed 5-minute buckets. It retains exporter, source/destination IP, protocol, service, interfaces, traffic, packets, and flow count, while omitting ephemeral client ports and unnecessary per-flow metadata.
+Statistics resolution is configurable: **5, 10, 20, 30, or 60 minutes**. Changes apply to new data only.
+
+The historical Source → Destination tier uses aggregated time buckets. It retains exporter, source/destination IP, protocol, service, interfaces, traffic, packets, and flow count, while omitting ephemeral client ports and unnecessary per-flow metadata.
 
 ### Smart Custom Period
 
@@ -340,6 +361,26 @@ Detailed retention window: 12:00–18:00
 ```
 
 Available presets also adapt to Detailed retention. Historical data is not recoverable once removed by an earlier retention policy.
+
+### Approximate Database Size
+
+Database storage depends on the number of exported flow records, unique conversations, network activity, exporter timeouts, sampling rate, retention periods, aggregation resolution, and PostgreSQL indexes — not simply on the amount of network traffic in GB.
+
+Earlier development tests with two exporters measured approximately 13 MB of database growth in 10 minutes and 37 MB in one hour in separate observation windows. Normalizing these short observations gives the following illustrative estimates:
+
+| Observation / projection | Approximate database growth |
+| --- | ---: |
+| 2 exporters — 10 minutes (measured) | 13 MB |
+| 2 exporters — 1 hour (measured) | 37 MB |
+| 1 exporter — 24 hours (extrapolated) | 0.44–0.94 GB |
+| 1 exporter — 30 days (extrapolated, without retention or aggregation savings) | 13–28 GB |
+
+The per-exporter estimates divide the observed growth by two and assume constant activity over the projected period (decimal MB/GB). They are **not** measured 24-hour or 30-day results for the current release. Another earlier synthetic test with 60,000 exported flows increased the database size from approximately 230 MB to 264 MB.
+
+> [!IMPORTANT]
+> These figures are approximate examples from earlier development tests, not guaranteed disk requirements. Actual database size may be substantially smaller or larger depending on your network, flow rate, traffic patterns, sampling, retention, and aggregation settings. The current two-tier storage model can reduce long-term storage compared with retaining detailed records continuously, but its 30-day footprint has not been established by these tests.
+
+For realistic capacity planning, monitor the PostgreSQL database size and its data/index/aggregate breakdown in **Informational** during a representative 24-hour period and throughout the configured Statistics retention window. Allow additional disk space for PostgreSQL WAL, maintenance, Docker volumes, spool files, and backups.
 
 ## Updating
 
