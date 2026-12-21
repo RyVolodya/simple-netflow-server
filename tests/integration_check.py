@@ -33,3 +33,19 @@ with conn() as db,db.cursor() as c:
     c.execute("SELECT bytes FROM flow_conversations_5m WHERE conv_key='v0846-test'")
     assert c.fetchone()['bytes']==321
 print('Collector decoding, idempotent migration, original/effective addresses, history, dashboard totals and firewall events passed.')
+
+# Compare chart points against the real decoded events in a 1-hour window.
+from app.main import firewall_events
+r=firewall_events(hours=1,q=None,limit=10)
+assert (r['end']-r['start']).total_seconds()==3600
+assert r['step_minutes']==5
+assert len(r['series'])==13
+assert r['series'][0]['bucket']==r['start'] and r['series'][-1]['bucket']==r['end']
+assert sum(p['n'] or 0 for p in r['series'])==r['total']
+assert sum(p['blocked'] or 0 for p in r['series'])==r['counts'].get('Denied',0)+r['counts'].get('Dropped',0)
+print('Firewall chart range, zero-filled buckets and totals passed.')
+
+assert 'Denied' in r['event_types']
+for event in r['event_types']:
+    assert sum(p['events'][event] or 0 for p in r['series'])==r['counts'].get(event,0)
+print('Individual firewall series totals passed.')

@@ -22,6 +22,7 @@ import psycopg
 from app.dns_config import configuration as dns_configuration
 from app.nat import prefer_internal_endpoints, nat_metadata, firewall_metadata
 from app.nat_schema import NAT_COLUMNS, EVENT_COLUMNS, schema as nat_schema
+from app.firewall_series import chart_window, chart_step, fill_series, utc
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -37,7 +38,7 @@ COLLECTOR_PID = int(os.getenv("COLLECTOR_PID", "1"))
 DEFAULT_RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", "30"))
 DEFAULT_RAW_RETENTION_HOURS = int(os.getenv("RAW_RETENTION_HOURS", "24"))
 DEFAULT_STATS_RETENTION_DAYS = int(os.getenv("STATS_RETENTION_DAYS", "30"))
-VERSION = "0.9.0"
+VERSION = "0.9.2"
 DEFAULT_ADMIN_USER = os.getenv("ADMIN_USERNAME", "admin")
 DEFAULT_ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "netflow")
 SESSION_HOURS = int(os.getenv("SESSION_HOURS", "24"))
@@ -2283,8 +2284,8 @@ def firewall_events(date_from: Optional[datetime]=None,date_to: Optional[datetim
                     q: Optional[str]=Query(None,max_length=200), proto: Optional[int]=None,
                     limit: int=10, offset: int=0, export: bool=False):
     """Explicit exported firewall/forwarding events, not inferred permissions."""
-    clauses,params=time_where(min(max(hours,1),87600),date_from,date_to)
-    # time_where uses the f.received_at alias.
+    clauses,params=[],[]
+    now=datetime.now(timezone.utc)
     if exporter:
         clauses.append("f.exporter=%s::inet"); params.append(normalize_host(exporter))
     if action:
@@ -2294,15 +2295,27 @@ def firewall_events(date_from: Optional[datetime]=None,date_to: Optional[datetim
     if q:
         clauses.append("concat_ws(' ',host(f.src_addr),host(f.dst_addr),host(f.original_src_addr),host(f.original_dst_addr),host(f.post_nat_src_addr),host(f.post_nat_dst_addr),f.src_port,f.dst_port,f.post_napt_src_port,f.post_napt_dst_port) ILIKE %s")
         params.append('%'+q+'%')
-    where=' AND '.join(clauses) or 'TRUE'
     with conn() as c,c.cursor() as cur:
+        oldest=None
+        if date_from is None and date_to is not None:
+            # Like Traffic: a To-only query starts with the earliest retained
+            # matching event before To, not an arbitrary hourly bucket.
+            oldest_where=' AND '.join([*clauses,"f.received_at < %s"])
+            cur.execute(f"SELECT min(f.received_at) oldest FROM firewall_events_display f WHERE {oldest_where}",
+                        [*params,min(utc(date_to),now)])
+            oldest=cur.fetchone()['oldest']
+        try:
+            start,end=chart_window(now,hours,date_from,date_to,oldest)
+        except ValueError as exc:
+            raise HTTPException(400,str(exc))
+        step=chart_step(start,end,int(get_setting("stats_resolution_minutes",5)))
+        where=' AND '.join([*clauses,"f.received_at >= %s","f.received_at < %s"])
+        params=[*params,start,end]
         base=f"FROM firewall_events_display f WHERE {where}"
-        cur.execute(f"SELECT action,count(*)::bigint n {base} GROUP BY action",params)
-        counts={x['action']:x['n'] for x in cur.fetchall()}
-        cur.execute(f"""SELECT date_trunc('hour',received_at) bucket,count(*)::bigint n,
-            count(*) FILTER(WHERE action IN ('Denied','Dropped'))::bigint blocked
-            {base} GROUP BY 1 ORDER BY 1""",params)
-        series=cur.fetchall()
+        cur.execute(f"""SELECT date_bin(%s::interval,f.received_at,%s::timestamptz) bucket,
+            f.action,count(*)::bigint n
+            {base} GROUP BY 1,2 ORDER BY 1,2""",[f"{step} minutes",start,*params])
+        series,counts,event_types=fill_series(start,end,step,cur.fetchall())
         cur.execute(f"""SELECT f.id,f.received_at,f.flow_time,host(f.exporter) exporter,f.flow_type,
             host(f.src_addr) src_addr,host(f.dst_addr) dst_addr,f.src_port,f.dst_port,f.proto,
             f.in_if,f.out_if,f.bytes,f.packets,f.event_code,f.forwarding_status,f.action,f.nat_event,
@@ -2311,7 +2324,7 @@ def firewall_events(date_from: Optional[datetime]=None,date_to: Optional[datetim
             host(f.post_nat_dst_addr) post_nat_dst_addr,f.post_napt_src_port,f.post_napt_dst_port
             {base} ORDER BY f.received_at DESC,f.id DESC LIMIT %s OFFSET %s""",
             [*params, min(max(limit,1),10000 if export else 100),max(offset,0)])
-        return {'rows':cur.fetchall(),'counts':counts,'total':sum(counts.values()),'series':series}
+        return {'rows':cur.fetchall(),'counts':counts,'total':sum(counts.values()),'series':series,'event_types':event_types,'start':start,'end':end,'step_minutes':step}
 
 
 @app.get("/api/exporters")

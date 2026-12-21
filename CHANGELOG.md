@@ -1,3 +1,17 @@
+## v0.9.2
+
+- Firewall: added separate chart lines for each event type, including Flow created, Flow deleted, Denied, Alert, Flow updated, Forwarded, Dropped, Consumed and Unknown event.
+- Added legend toggles, an Events selector with Select all / Deselect all, and persistent per-browser series visibility.
+- Preserved the All events line; the combined Denied / dropped line remains selectable and is hidden by default.
+- All event counts use the same filtered time buckets; no database schema changes.
+
+## v0.9.1
+
+- Firewall: Events over time spans the exact selected Period, with zero-filled missing intervals and a precise final boundary.
+- Added 6-hour and 12-hour Firewall periods, custom date-boundary support, and Traffic-style chart resolution.
+- Short windows use 5-minute intervals; longer windows use Statistics resolution, with a bounded point count for unusually long custom ranges.
+- No database schema changes.
+
 ## v0.9.0
 
 - NetFlow v9 and IPFIX SNAT/DNAT endpoint resolution, with original and translated IPv4/IPv6 addresses and ports retained separately.
