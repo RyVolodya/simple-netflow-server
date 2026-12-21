@@ -5,14 +5,14 @@
 <h1 align="center">Simple NetFlow Server</h1>
 
 <p align="center">
-  <strong>Lightweight NetFlow collection, network traffic monitoring, and historical analytics in one web interface.</strong>
+  <strong>Lightweight NetFlow/IPFIX collection, NAT-aware traffic monitoring, firewall event visibility, and historical analytics in one web interface.</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/RyVolodya/simple-netflow-server/releases/latest"><img src="https://img.shields.io/github/v/release/RyVolodya/simple-netflow-server?label=Latest%20Release&logo=github" alt="Latest release"></a>
   <a href="https://github.com/RyVolodya/simple-netflow-server#installation"><img src="https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white" alt="Docker Ready"></a>
   <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-Database-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL"></a>
-  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-Frontend-61DAFB?logo=react&logoColor=black" alt="React"></a>
+  <a href="https://www.chartjs.org/"><img src="https://img.shields.io/badge/Chart.js-Frontend-FF6384?logo=chartdotjs&logoColor=white" alt="Chart.js"></a>
   <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white" alt="FastAPI"></a>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/GoFlow2-Collector-00ADD8?logo=go&logoColor=white" alt="GoFlow2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0"></a>
@@ -30,9 +30,9 @@
 
 ## About
 
-**Simple NetFlow Server** is an open-source network traffic monitoring and analysis platform for routers, switches, firewalls, and other flow-exporting devices. It combines a GoFlow2 collector, a FastAPI backend, a PostgreSQL database, and a React frontend in Docker.
+**Simple NetFlow Server** is an open-source network traffic monitoring and analysis platform for routers, switches, firewalls, and other flow-exporting devices. It combines a GoFlow2 collector, a FastAPI backend, a PostgreSQL database, and a lightweight JavaScript web frontend with Chart.js, deployed in Docker.
 
-Designed for home labs, smaller networks, and network engineers, it offers traffic dashboards, detailed flow investigation, source-to-destination conversations, exporter and SNMP discovery, and historical traffic analysis without the complexity of large monitoring platforms.
+Designed for home labs, smaller networks, and network engineers, it offers traffic dashboards, detailed flow investigation, source-to-destination conversations, exporter and SNMP discovery, NAT-aware endpoint resolution, firewall event monitoring, and historical traffic analysis without the complexity of large monitoring platforms.
 
 **Supported flow protocols:**
 
@@ -43,9 +43,11 @@ Designed for home labs, smaller networks, and network engineers, it offers traff
 | NetFlow v10 (IPFIX) | 2055/UDP |
 | sFlow | 6343/UDP |
 
-The v0.8.x storage model keeps recent traffic in **Detailed Conversations** and older data as compact historical statistics with configurable aggregation intervals. This supports short-term troubleshooting and longer-term analysis with reduced storage requirements.
+The storage model keeps recent traffic in **Detailed Conversations** and older data as compact historical statistics with configurable aggregation intervals. This supports short-term troubleshooting and longer-term analysis with reduced storage requirements.
 
-**Latest release:** [GitHub Releases](https://github.com/RyVolodya/simple-netflow-server/releases/latest) (v0.8.46 at the time of this documentation update; the badge above tracks future releases automatically).
+Starting with **v0.9.0**, NetFlow v9 and IPFIX records can include original and translated NAT endpoints and firewall events. NAT and firewall visibility depends on the fields exported by the network device; standard traffic records are not automatically classified as firewall decisions.
+
+**Latest release:** [GitHub Releases](https://github.com/RyVolodya/simple-netflow-server/releases/latest) (v0.9.0 at the time of this documentation update; the badge above tracks future releases automatically).
 
 ## Features
 
@@ -60,7 +62,7 @@ The Dashboard provides a real-time overview of network activity.
 - **Sources and Destinations** — unique source and destination IP addresses.
 - **Database size** — current PostgreSQL database size.
 
-The **Total Traffic** line chart shows traffic over time in 10-minute intervals, with a selectable period based on Detailed Conversations retention.
+The **Total Traffic** line chart shows traffic over time in 5-minute intervals, with a selectable period based on Detailed Conversations retention.
 
 Five interactive doughnut charts highlight the largest traffic consumers:
 
@@ -111,7 +113,50 @@ Select all exporters or a specific exporter and choose the series to display. Av
 | Empty | Set | From the earliest available retained data until the specified end |
 | Empty | Empty | Last 24 hours |
 
-The chart respects the selected time boundaries. Available data and chart resolution depend on retention and aggregation settings.
+The chart respects the selected time boundaries. Periods of up to 24 hours use 5-minute chart intervals; longer periods use the configured Statistics resolution. Available historical data depends on retention and the resolution used when it was collected.
+
+### NAT Address Resolution (SNAT / DNAT)
+
+NetFlow v9 and IPFIX can include source and destination addresses and ports before and after Network Address Translation (NAT). Simple NetFlow Server stores the original and translated endpoints independently and can display the internal endpoint for traffic investigation.
+
+- Support for **SNAT, DNAT, and NAPT (port translation)**, including IPv4 and IPv6 NAT address fields.
+- Standard post-NAT and post-NAPT fields, plus supported legacy Cisco NSEL aliases.
+- Original and translated addresses and ports are retained regardless of the display setting.
+- NAT-aware endpoint and service selection in Flows, Conversations, historical statistics, and Dashboard rankings, without changing total traffic counters.
+
+To enable this feature, open **Settings → NAT address resolution**, enable **Show internal IP addresses (SNAT / DNAT)**, and save. It is disabled by default, and can be switched on or off without a restart.
+
+| Example | Exported original endpoint | Exported translated endpoint | Internal endpoint displayed |
+| --- | --- | --- | --- |
+| Outgoing SNAT (source) | 192.168.10.20:52000 | 203.0.113.10:62000 | 192.168.10.20:52000 |
+| Incoming DNAT (destination) | 203.0.113.10:8443 | 192.168.10.50:443 | 192.168.10.50:443 |
+
+Internal addresses include RFC 1918 IPv4, RFC 6598 shared IPv4 space, and IPv6 ULA. When local reverse DNS is enabled, selected internal addresses can also be resolved to local hostnames.
+
+NAT resolution requires the exporter to send the appropriate NAT fields in NetFlow v9 or IPFIX templates. Records without usable NAT metadata retain their original endpoints. Older records cannot be reconstructed retroactively; NetFlow v5 and sFlow retain their existing behavior.
+
+### Firewall
+
+The Firewall tab provides visibility into firewall events and forwarding status explicitly reported by NetFlow v9 and IPFIX exporters.
+
+**Information cards:**
+- **Total events** — number of stored events matching the selected filters.
+- **Denied / dropped** — explicitly denied or dropped events.
+- **Flow created** — reported flow creation events.
+- **Forwarded** — events reporting forwarded traffic.
+
+The **Events over time** line chart compares All events with Denied / dropped events in hourly intervals.
+
+- Filter by time period (including 1 hour, 24 hours, 7 days, 30 days, or Custom period), exporter, event type, protocol, and IP address or port.
+- Inspect timestamps, exporter, source and destination endpoints, post-NAT endpoints, protocol, interfaces, and firewall/forwarding codes.
+- Distinguish flow creation, deletion, update, denial, alerts, and forwarding statuses such as Forwarded, Dropped, and Consumed.
+- Select 10 / 25 / 50 / 100 rows per page using the selector above the event table.
+- Export up to 10,000 filtered events to CSV or print the current table page.
+
+Firewall retention is configured independently in **Settings → Storage → Firewall retention** (30 days by default). Zero-counter event-only records are not added to normal traffic totals.
+
+> [!NOTE]
+> The Firewall tab is a monitoring and reporting feature, not a firewall rule manager. It does not infer permit or deny decisions from ordinary traffic flows. The available events depend on the exporter, its configuration, and the fields included in its templates.
 
 ### Exporters
 
@@ -124,8 +169,9 @@ View application version and update status, traffic counters, PostgreSQL storage
 ### Settings & User Management
 
 - Customize the application name, IP address names, and service/port descriptions.
-- Enable or disable reverse DNS lookups for global IP addresses.
-- Configure Detailed Conversations retention, Statistics retention, and Statistics resolution (5 / 10 / 20 / 30 / 60 minutes).
+- Independently enable or disable reverse DNS lookups for local and global IP addresses (local enabled by default).
+- Enable or disable NAT address resolution to display internal SNAT/DNAT endpoints.
+- Configure Detailed Conversations retention, Statistics retention, Statistics resolution (5 / 10 / 20 / 30 / 60 minutes), and independent Firewall retention.
 - Administrators can manage users and application settings; standard users can view monitoring data and change their own password.
 - Switch between light and dark themes using the header theme control.
 
@@ -155,6 +201,10 @@ SNMP v2c discovery retrieves hostnames, interface names, descriptions, aliases, 
 
 ![Traffic tab — Devices, Protocols, and Interfaces](docs/images/traffic.png)
 
+### Firewall
+
+![Firewall tab — event statistics, line chart, filters, and event table](docs/images/firewall.png)
+
 ### Exporters
 
 ![Exporters](docs/images/exporters.png)
@@ -182,12 +232,12 @@ Network device (NetFlow / IPFIX / sFlow export)
        FastAPI Backend <----> PostgreSQL
            ^                        |
            |                        |
-           +---- React Frontend ----+
+           +-- Web Frontend (Chart.js) --+
 ```
 
 Main Docker services are `frontend`, `backend`, `collector`, `postgres`, and `spool-guard` on the `simple-netflow` network.
 
-The collector writes to a persistent JSONL spool. Crash-safe rotation and `spool-guard` protect against uncontrolled spool growth. Default limits are a **512 MB hard limit**, **384 MB resume threshold**, and **128 MiB rotation size**. The project includes configurable frontend and backend settings through `.env`.
+The collector writes to a persistent JSONL spool. Crash-safe rotation and `spool-guard` protect against uncontrolled spool growth. Default limits are a **512 MB hard limit**, **384 MB resume threshold**, and **128 MiB rotation size**. The project includes configurable frontend and backend settings through `.env`. GoFlow2 uses the required `collector/mapping.yaml` configuration to decode supported NAT and firewall fields. Keep this file and its directory with the Compose project when installing or updating.
 
 ## Installation
 
@@ -215,7 +265,13 @@ Review passwords and network settings in `.env`, then run the published images:
 docker compose up -d
 ```
 
-For a local build from source, use the repository's local-build Compose configuration when available. Check service status:
+For a local build from source, when the local-build Compose configuration is included:
+
+```bash
+docker compose -f docker-compose.yml -f compose.local.yml up -d --build
+```
+
+Check service status:
 
 ```bash
 docker compose ps
@@ -333,16 +389,17 @@ Verify with `show ip flow export` and `show ip cache flow`. Command support and 
 
 ## Storage & Retention
 
-Two data tiers balance troubleshooting detail with database storage usage.
+Two traffic data tiers balance troubleshooting detail with database storage usage. Firewall events have a separate retention policy.
 
 | Layer | Retention | Purpose |
 | --- | --- | --- |
 | **Detailed Conversations** | Configurable: 1 / 3 / 6 / 12 / 24 hours | Recent, service-oriented flow investigation |
-| **Statistics** | Days (minimum 1; 30 recommended) | Compact long-term historical traffic analysis |
+| **Statistics** | 1–3650 days (30 days recommended) | Compact long-term historical traffic analysis |
+| **Firewall events** | 1–3650 days (default: 30 days) | Independently retained firewall and forwarding events |
 
 Statistics resolution is configurable: **5, 10, 20, 30, or 60 minutes**. Changes apply to new data only.
 
-The historical Source → Destination tier uses aggregated time buckets. It retains exporter, source/destination IP, protocol, service, interfaces, traffic, packets, and flow count, while omitting ephemeral client ports and unnecessary per-flow metadata.
+The historical Source → Destination tier uses aggregated time buckets. It retains exporter, source/destination IP, protocol, service, interfaces, traffic, packets, and flow count, while generally omitting ephemeral client ports and unnecessary per-flow metadata. From v0.9.0, supported NAT-bearing records retain original and translated endpoints separately; this can increase storage usage. Firewall event cleanup runs hourly under its own retention policy.
 
 ### Smart Custom Period
 
@@ -364,7 +421,7 @@ Available presets also adapt to Detailed retention. Historical data is not recov
 
 ### Approximate Database Size
 
-Database storage depends on the number of exported flow records, unique conversations, network activity, exporter timeouts, sampling rate, retention periods, aggregation resolution, and PostgreSQL indexes — not simply on the amount of network traffic in GB.
+Database storage depends on the number of exported flow records, unique conversations, network activity, exporter timeouts, sampling rate, retention periods, aggregation resolution, firewall event rates, NAT tuple cardinality, and PostgreSQL indexes — not simply on the amount of network traffic in GB.
 
 Earlier development tests with two exporters measured approximately 13 MB of database growth in 10 minutes and 37 MB in one hour in separate observation windows. Normalizing these short observations gives the following illustrative estimates:
 
@@ -384,17 +441,25 @@ For realistic capacity planning, monitor the PostgreSQL database size and its da
 
 ## Updating
 
-To update a deployment tracking `latest` images:
+For an upgrade from v0.8.46 to v0.9.0, back up PostgreSQL and preserve your existing `.env`, Compose project name, and named volumes. The automatic PostgreSQL migration adds the NAT and Firewall storage structures without resetting existing data.
+
+The new collector mapping must be present. Recreate the whole stack because the backend and spool guard share the collector PID namespace.
+
+To update a Git-based deployment tracking `latest` images, after the new images have been published:
 
 ```bash
+docker compose exec -T postgres pg_dump -U netflow -d netflow > netflow-backup.sql
+docker compose down
 git pull
 docker compose pull
 docker compose up -d --remove-orphans
 ```
 
-For local source builds, rebuild images with the matching local-build Compose configuration. To pin a published release, set `APP_IMAGE_TAG` to a release tag in `.env` (for example `v0.8.46`) and pull/recreate the services.
+For a deployment installed from a release ZIP, replace the project files after stopping the stack instead of using `git pull`. Make sure `collector/mapping.yaml` is included.
 
-Upgrades within the current release series are intended to preserve PostgreSQL and named Docker volumes. **Do not remove volumes unless you intend to delete stored data.** Review the release notes for migration-specific instructions.
+For local source builds, rebuild images with the matching local-build Compose configuration. To pin a published release, set `APP_IMAGE_TAG` to a release tag in `.env` (for example `v0.9.0`) and pull/recreate the services.
+
+Upgrades are intended to preserve PostgreSQL and named Docker volumes. Older records without NAT metadata retain their stored original endpoints. **Do not remove volumes unless you intend to delete stored data.** Review the release notes for migration-specific instructions.
 
 ## Logs & Troubleshooting
 
@@ -405,7 +470,7 @@ docker compose logs -f collector
 docker compose logs -f postgres
 ```
 
-Check the application and collector status in the Dashboard. For IPv6 issues, inspect Docker bridge/network settings and confirm IPv6 connectivity from the relevant container rather than relying only on the host's IPv6 address.
+Check the application and collector status in the Dashboard. If NAT addresses or Firewall events do not appear, verify that the exporter sends supported NAT or firewall fields in NetFlow v9/IPFIX templates, and check the Collector logs and the presence of `collector/mapping.yaml`. For internal address display, also verify that NAT address resolution is enabled. For IPv6 issues, inspect Docker bridge/network settings and confirm IPv6 connectivity from the relevant container rather than relying only on the host's IPv6 address.
 
 ## Project Goals
 
@@ -413,7 +478,7 @@ Simple deployment, practical real-time traffic investigation, storage-efficient 
 
 ## Roadmap
 
-- Extended IPFIX capabilities and IPv6 flow-analysis improvements.
+- Further IPFIX extensions, vendor-specific field support, and IPv6 flow-analysis improvements.
 - Additional DNS, reverse-DNS, ASN, and GeoIP enrichment.
 - Expanded reporting, alerts, and SNMP information.
 
