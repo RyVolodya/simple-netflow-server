@@ -1,0 +1,159 @@
+# Standard NAT and firewall IEs; Cisco NSEL translated endpoints and event aliases.
+formatter:
+  fields:
+  - type
+  - time_received_ns
+  - sequence_num
+  - sampling_rate
+  - sampler_address
+  - time_flow_start_ns
+  - time_flow_end_ns
+  - bytes
+  - packets
+  - src_addr
+  - dst_addr
+  - etype
+  - proto
+  - src_port
+  - dst_port
+  - in_if
+  - out_if
+  - src_mac
+  - dst_mac
+  - src_vlan
+  - dst_vlan
+  - vlan_id
+  - ip_tos
+  - forwarding_status
+  - ip_ttl
+  - ip_flags
+  - tcp_flags
+  - icmp_type
+  - icmp_code
+  - ipv6_flow_label
+  - fragment_id
+  - fragment_offset
+  - src_as
+  - dst_as
+  - next_hop
+  - next_hop_as
+  - src_net
+  - dst_net
+  - bgp_next_hop
+  - bgp_communities
+  - as_path
+  - mpls_ttl
+  - mpls_label
+  - mpls_ip
+  - observation_domain_id
+  - observation_point_id
+  - layer_stack
+  - layer_size
+  - ipv6_routing_header_addresses
+  - ipv6_routing_header_seg_left
+  - post_nat_src_v4
+  - post_nat_dst_v4
+  - post_napt_src_port
+  - post_napt_dst_port
+  - post_nat_src_v6
+  - post_nat_dst_v6
+  - firewall_event
+  - nat_event
+  - legacy_nat_src
+  - legacy_nat_dst
+  - legacy_napt_src_port
+  - legacy_napt_dst_port
+  - legacy_firewall_event
+  protobuf:
+  - name: post_nat_src_v4
+    index: 1000
+    type: string
+  - name: post_nat_dst_v4
+    index: 1001
+    type: string
+  - name: post_napt_src_port
+    index: 1002
+    type: varint
+  - name: post_napt_dst_port
+    index: 1003
+    type: varint
+  - name: post_nat_src_v6
+    index: 1004
+    type: string
+  - name: post_nat_dst_v6
+    index: 1005
+    type: string
+  - name: firewall_event
+    index: 1006
+    type: varint
+  - name: nat_event
+    index: 1007
+    type: varint
+  - name: legacy_nat_src
+    index: 1008
+    type: string
+  - name: legacy_nat_dst
+    index: 1009
+    type: string
+  - name: legacy_napt_src_port
+    index: 1010
+    type: varint
+  - name: legacy_napt_dst_port
+    index: 1011
+    type: varint
+  - name: legacy_firewall_event
+    index: 1012
+    type: varint
+  render:
+    post_nat_src_v4: ip
+    post_nat_dst_v4: ip
+    post_nat_src_v6: ip
+    post_nat_dst_v6: ip
+    legacy_nat_src: ip
+    legacy_nat_dst: ip
+ipfix:
+  mapping:
+  - &id001
+    field: 225
+    destination: post_nat_src_v4
+  - &id002
+    field: 226
+    destination: post_nat_dst_v4
+  - &id003
+    field: 227
+    destination: post_napt_src_port
+  - &id004
+    field: 228
+    destination: post_napt_dst_port
+  - &id005
+    field: 281
+    destination: post_nat_src_v6
+  - &id006
+    field: 282
+    destination: post_nat_dst_v6
+  - &id007
+    field: 233
+    destination: firewall_event
+  - &id008
+    field: 230
+    destination: nat_event
+netflowv9:
+  mapping:
+  - *id001
+  - *id002
+  - *id003
+  - *id004
+  - *id005
+  - *id006
+  - *id007
+  - *id008
+  - field: 40001
+    destination: legacy_nat_src
+  - field: 40002
+    destination: legacy_nat_dst
+  - field: 40003
+    destination: legacy_napt_src_port
+  - field: 40004
+    destination: legacy_napt_dst_port
+  - field: 40005
+    destination: legacy_firewall_event

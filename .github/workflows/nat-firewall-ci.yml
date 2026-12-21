@@ -1,0 +1,34 @@
+name: NAT and Firewall integration
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Seed original PostgreSQL v0.8.46 schema
+        run: |
+          docker compose up -d --wait postgres collector
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U netflow -d netflow < tests/schema_v0846.sql
+          docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U netflow -d netflow <<'SQL'
+          INSERT INTO app_settings(key,value) VALUES ('v0846_test_marker','preserve-me');
+          INSERT INTO flow_conversations_5m(bucket_start,conv_key,first_seen,last_seen,received_at,src_addr,dst_addr,bytes,packets,flow_count) VALUES(date_trunc('minute',now()),'v0846-test',now(),now(),now(),'192.168.10.1','192.168.10.2',321,1,1);
+          SQL
+      - name: Build and migrate
+        run: docker compose -f docker-compose.yml -f compose.local.yml up -d --build
+      - name: Send real NetFlow and IPFIX records
+        run: |
+          python3 tests/collector_smoke.py
+          docker compose exec -T backend python - < tests/integration_check.py
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
+      - name: Clean CI stack
+        if: always()
+        run: docker compose down -v --remove-orphans

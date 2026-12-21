@@ -18,13 +18,14 @@ services:
       retries: 20
 
   collector:
-    image: netsampler/goflow2:latest
+    image: ${GOFLOW2_IMAGE:-netsampler/goflow2:v2.2.7}
     restart: unless-stopped
     # Run GoFlow2 as root so it can create /data/flows.jsonl directly in the named volume.
     user: "0:0"
     command:
       - -listen=netflow://:2055,sflow://:6343
       - -format=json
+      - -mapping=/etc/goflow2/mapping.yaml
       - -transport=file
       - -transport.file=/data/flows.jsonl
     ports:
@@ -32,6 +33,7 @@ services:
       - "6343:6343/udp"
     volumes:
       - flow_spool:/data
+      - ./collector/mapping.yaml:/etc/goflow2/mapping.yaml:ro
     networks: [simple-netflow]
 
   spool-guard:

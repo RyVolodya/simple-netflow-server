@@ -1,3 +1,32 @@
+## v0.9.0
+
+- NetFlow v9 and IPFIX SNAT/DNAT endpoint resolution, with original and translated IPv4/IPv6 addresses and ports retained separately.
+- Added NAT address resolution in Settings, reversible for newly collected traffic, including historical statistics and Dashboard rankings.
+- Added Firewall page with explicit firewall and forwarding events, filters, counters, chart, CSV export and printing.
+- Improved Firewall layout: padded statistics and chart, line-style chart legend, and compact rows-per-page selector above the event table.
+- Independent Firewall retention (30 days by default).
+- Additive PostgreSQL migration and GoFlow2 custom mapping with Cisco NSEL aliases; no database reset required.
+- Unit tests and Docker-based wire decoding / migration integration workflow.
+
+## v0.8.46
+
+- Independent local and global reverse DNS settings; local PTR enabled by default.
+- Resolve RFC 1918 IPv4 and IPv6 ULA using the configured backend DNS resolver.
+- Preserve manual names and existing global DNS setting. No database reset required.
+
+## v0.8.45
+
+- Dashboard: fixed 5-minute Total Traffic chart buckets.
+- Traffic: 5-minute chart buckets for periods up to and including 24 hours; longer periods follow Statistics resolution, including custom ranges. Stored protocol statistics retain their original resolution.
+
+## v0.8.44
+
+- Dashboard: Total Traffic chart uses the configured Statistics resolution (5, 10, 20, 30 or 60 minutes), including zero-filled buckets and a dynamic interval description. Existing minute aggregates and retention are unchanged.
+
+## v0.8.43
+
+- Renamed the Analysis tab to Traffic, including navigation, page title and filter labels. Existing API and traffic analysis behavior are unchanged.
+
 ## v0.8.42
 
 - Optional dual-stack Docker bridge and automatic IPv6 detection via deploy.sh; preserves named data volumes during network migration.
